@@ -1,0 +1,8 @@
+.git
+.github
+logs
+docs/videos
+docs/imgs
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
