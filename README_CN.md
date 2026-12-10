@@ -40,6 +40,7 @@
 | GO1-WX250S | Unitree Go1 | WX250S | <img src="./docs/imgs/go1_wx250s.png" alt="go1_wx250s" width="75"> |
 | GO2-ARX5 | Unitree Go2 | ARX-X5 | <img src="./docs/imgs/go2_arx5.png" alt="go2_arx5" width="75"> |
 | GO2-PIPER | Unitree Go2 | Agilex Piper | <img src="./docs/imgs/go2_piper.png" alt="go2_piper" width="75"> |
+| GO2-PIPER-X | Unitree Go2 | Agilex PiPER-X | <img src="./docs/imgs/go2_piper.png" alt="go2_piper_x" width="75"> |
 | ... | ... | ... | ... |
 每个平台支持以下 **2** 种训练模式：
 

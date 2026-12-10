@@ -28,6 +28,7 @@ LeggedManip_Lab/
 │       ├── assets/                      # 机器人模型文件（USD + 关节配置）
 │       │   ├── go2_arx5/
 │       │   ├── go2_piper/
+│       │   ├── go2_piper_x/
 │       │   ├── go1_arx5/
 │       │   ├── go1_wx250s/
 │       │   ├── b2_z1/
@@ -45,6 +46,7 @@ LeggedManip_Lab/
 │           └── config/                      # 各机器人 Gym 注册 + 环境变体
 │               ├── go2_arx5/
 │               ├── go2_piper/
+│               ├── go2_piper_x/
 │               └── ...
 └── mujoco/deploy/deploy_mujoco/         # 各平台 MuJoCo 部署脚本
     ├── go2_arx5/

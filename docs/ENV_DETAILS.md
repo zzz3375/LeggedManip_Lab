@@ -26,6 +26,7 @@ LeggedManip_Lab/
 │       ├── assets/                      # Robot model files (USD + articulation configs)
 │       │   ├── go2_arx5/                #   Unitree Go2 + ARX5 arm
 │       │   ├── go2_piper/               #   Unitree Go2 + AgileX Piper arm
+│       │   ├── go2_piper_x/             #   Unitree Go2 + AgileX PiPER-X arm (spherical wrist)
 │       │   ├── go1_arx5/                #   Unitree Go1 + ARX5 arm
 │       │   ├── go1_wx250s/              #   Unitree Go1 + WX250S arm
 │       │   ├── b2_z1/                   #   Unitree B2 + Z1 arm
@@ -43,6 +44,7 @@ LeggedManip_Lab/
 │           └── config/                      # Per-robot Gym registration + env variants
 │               ├── go2_arx5/                #   flat_env_cfg / wbc_env_cfg
 │               ├── go2_piper/
+│               ├── go2_piper_x/
 │               ├── go1_arx5/
 │               ├── go1_wx250s/
 │               ├── b2_z1/
