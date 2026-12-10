@@ -132,6 +132,16 @@ python scripts/rsl_rl/train.py --task GO2-PIPER-Flat --num_envs 4096 --headless 
 python scripts/rsl_rl/train.py --task GO2-PIPER-WBC --num_envs 4096 --headless --max_iterations 5000
 ```
 
+上述命令适用于所有已注册平台，只需替换 `--task` 即可。若使用 Go2 + 松灵 PiPER-X（球形腕，见[支持的机器人平台](#支持的机器人平台)）：
+
+```bash
+# 平坦地形训练
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-Flat --num_envs 4096 --headless --max_iterations 5000
+
+# 全身控制训练
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-WBC --num_envs 4096 --headless --max_iterations 5000
+```
+
 ### 推理 / 策略评估
 
 ```bash

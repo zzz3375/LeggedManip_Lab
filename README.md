@@ -131,6 +131,16 @@ python scripts/rsl_rl/train.py --task GO2-PIPER-Flat --num_envs 4096 --headless 
 python scripts/rsl_rl/train.py --task GO2-PIPER-WBC --num_envs 4096 --headless --max_iterations 5000
 ```
 
+The same commands work for every registered platform by swapping the `--task` id. For the Go2 + AgileX PiPER-X platform (spherical wrist, see [Supported Robots](#supported-robots)):
+
+```bash
+# Flat terrain training
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-Flat --num_envs 4096 --headless --max_iterations 5000
+
+# Whole-body control training
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-WBC --num_envs 4096 --headless --max_iterations 5000
+```
+
 ### Play / Inference
 
 ```bash
