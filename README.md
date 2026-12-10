@@ -48,6 +48,13 @@ Each platform supports the following **2** training modes:
 - **Flat** — Locomotion + manipulation on flat terrain
 - **WBC** — Whole-body control with end-effector pose tracking in [mixed frame](docs/WBC_MIXED_FRAME.md)
 
+The Go2 + AgileX PiPER-X platform additionally supports terrain training:
+
+- **Stairs** — Simple staircases (low steps, ascending and descending)
+- **Rough** — Mixed rough terrain (stairs, boxes, bumps and slopes) with a terrain curriculum
+
+See [Terrain Training](#terrain-training-go2--piper-x) for the task ids and the terrain setup.
+
 ---
 
 ## Roadmap
@@ -56,6 +63,7 @@ Each platform supports the following **2** training modes:
 |---------|--------|
 | Flat terrain | ✅ Released |
 | Whole-body control (WBC) | ✅ Released |
+| Rough terrain & stairs | ✅ Released (Go2 + PiPER-X) |
 | Sim-to-Sim transfer | ✅ Released |
 | Sim-to-Real transfer | 🔜 Coming Soon |
 
@@ -139,6 +147,12 @@ python scripts/rsl_rl/train.py --task GO2-PIPER-X-Flat --num_envs 4096 --headles
 
 # Whole-body control training
 python scripts/rsl_rl/train.py --task GO2-PIPER-X-WBC --num_envs 4096 --headless --max_iterations 5000
+
+# Simple stairs training
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-Stairs --num_envs 4096 --headless --max_iterations 8000
+
+# Rough terrain training
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-Rough --num_envs 4096 --headless --max_iterations 8000
 ```
 
 ### Play / Inference
@@ -153,6 +167,75 @@ python scripts/rsl_rl/play.py --task GO2-PIPER-Flat --headless
 python scripts/zero_agent.py --task GO2-PIPER-Flat    # Zero-action agent
 python scripts/random_agent.py --task GO2-PIPER-Flat  # Random-action agent
 ```
+
+---
+
+## Terrain Training (Go2 + PiPER-X)
+
+Besides the flat and WBC tasks, the Go2 + PiPER-X platform ships two terrain tasks. They keep the
+full locomotion + end-effector tracking MDP and only replace the ground, the terrain perception and
+the reward / termination terms that depend on the ground.
+
+| Task id | Terrain | Step heights | Curriculum levels |
+|---------|---------|--------------|-------------------|
+| `GO2-PIPER-X-Stairs` | Staircases (ascending, descending and single-flight) + light roughness | 3–14 cm | 8 |
+| `GO2-PIPER-X-Rough` | Stairs, boxes, random bumps and slopes | 4–18 cm | 10 |
+| `GO2-PIPER-X-Stairs-Play`, `GO2-PIPER-X-Rough-Play` | Evaluation variants (50 envs, full command ranges) | — | — |
+
+### Recommended training order
+
+Terrain skills transfer best when introduced gradually:
+
+1. `GO2-PIPER-X-Flat` — learn the gait and the end-effector tracking on flat ground.
+2. `GO2-PIPER-X-Stairs` — introduce small steps first (3–14 cm rises).
+3. `GO2-PIPER-X-Rough` — widen the terrain distribution up to 18 cm steps, slopes and boxes.
+
+Resume from the previous stage with `--resume --load_run <run> --checkpoint <model_*.pt>`; the log
+directory layout is described under [MuJoCo Deployment](#mujoco-deployment).
+
+### Terrain setup
+
+Both terrain tasks are configured by `configure_stairs_terrain()` / `configure_rough_terrain()` in
+[terrain_env_cfgs.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/terrain_env_cfgs.py),
+called from the platform config
+[rough_env_cfg.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/config/go2_piper_x/rough_env_cfg.py).
+Compared to the flat task, the following is changed:
+
+- **Terrain** — the plane is replaced by a procedurally generated terrain
+  ([terrain_cfg.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/terrain_cfg.py)).
+  Sub-terrains are 8 m × 8 m; the grid row index is the difficulty level.
+- **Terrain curriculum** — `terrain_levels` moves a robot up one row when it walks at least half a
+  sub-terrain length, and down one row when it covers less than half the commanded distance. At
+  reset, environments spawn on the easy rows only (`max_init_terrain_level=2`).
+- **Height scan** — a 63-ray downward ray-caster (0.15 m resolution over 1.2 m × 0.9 m, mounted on
+  the base) is appended to the policy and critic observations. Passing `use_height_scan=False` to
+  `configure_*_terrain()` keeps the flat observation layout instead; note the MuJoCo deployment
+  scripts build the flat layout, so a terrain policy is not directly deployable through them.
+- **Base height reward** — `track_base_height_exp` tracks the height above the *local* terrain
+  (from the height scan) instead of the world frame, so it stays meaningful on stairs.
+- **Orientation penalty** — `flat_orientation_l2` is relaxed from `-1.0` to `-0.4` (stairs: `-0.5`)
+  so the torso may pitch while climbing.
+- **Terminations** — `terrain_out_of_bounds` ends the episode at the terrain border, in addition to
+  the existing base-contact and bad-orientation terms.
+
+### The simple stairs terrain
+
+`straight_stairs`
+([mdp/terrains.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/mdp/terrains.py))
+is a custom sub-terrain: a single-flight staircase of `num_steps` treads descending symmetrically
+along ±x from a flat landing at the centre, sitting on a solid slab. The step height is interpolated
+by the terrain difficulty, and the staircase is narrower than the sub-terrain so flat gutters remain
+beside it. Robots spawn on the landing.
+
+### Inspecting a terrain task
+
+```bash
+python scripts/check_terrain.py --task GO2-PIPER-X-Stairs --num_envs 8 --headless
+```
+
+The script prints the terrain grid, the sub-terrain mix, the curriculum levels, the observation
+layout and the robot height above the terrain, then steps the environment with zero actions. It is
+the quickest way to confirm the terrain and the ray-caster are set up as intended.
 
 ---
 

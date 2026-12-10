@@ -100,3 +100,28 @@ class Go2PiperXWBCPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         max_grad_norm=1.0,
     )
 
+
+# Rough terrain
+@configclass
+class Go2PiperXRoughPPORunnerCfg(Go2PiperXFlatPPORunnerCfg):
+    def __post_init__(self):
+        super().__post_init__()
+
+        self.experiment_name = "go2_piper_x_rough"
+        # the height scan grows the observation, so keep the same batch size per update
+        self.num_steps_per_env = 24
+        self.max_iterations = 10000
+        self.save_interval = 1000
+
+
+# Simple stairs
+@configclass
+class Go2PiperXStairsPPORunnerCfg(Go2PiperXFlatPPORunnerCfg):
+    def __post_init__(self):
+        super().__post_init__()
+
+        self.experiment_name = "go2_piper_x_stairs"
+        self.num_steps_per_env = 24
+        self.max_iterations = 8000
+        self.save_interval = 1000
+

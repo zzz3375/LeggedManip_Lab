@@ -43,3 +43,45 @@ gym.register(
     },
 )
 
+# Rough terrain
+gym.register(
+    id="GO2-PIPER-X-Rough",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:Go2PiperXRoughEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:Go2PiperXRoughPPORunnerCfg",
+    },
+)
+
+gym.register(
+    id="GO2-PIPER-X-Rough-Play",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:Go2PiperXRoughEnvCfg_PLAY",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:Go2PiperXRoughPPORunnerCfg",
+    },
+)
+
+# Simple stairs
+gym.register(
+    id="GO2-PIPER-X-Stairs",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:Go2PiperXStairsEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:Go2PiperXStairsPPORunnerCfg",
+    },
+)
+
+gym.register(
+    id="GO2-PIPER-X-Stairs-Play",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.rough_env_cfg:Go2PiperXStairsEnvCfg_PLAY",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:Go2PiperXStairsPPORunnerCfg",
+    },
+)
+

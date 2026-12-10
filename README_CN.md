@@ -47,6 +47,13 @@
 - **Flat** — 平坦地形上的移动操作
 - **WBC** — 全身控制，在[**混合坐标系**](docs/WBC_MIXED_FRAME_CN.md)下进行末端执行器位姿跟踪
 
+Go2 + 松灵 PiPER-X 平台还额外支持地形训练：
+
+- **Stairs** — 简单阶梯（低台阶，上、下行均可）
+- **Rough** — 混合崎岖地形（阶梯、箱体、起伏与斜坡），并带地形课程
+
+任务 id 与地形设置见[地形训练](#地形训练go2--piper-x)。
+
 ---
 
 ## 开发计划
@@ -55,6 +62,7 @@
 |------|------|
 | 平坦地形训练 | ✅ 已发布 |
 | 全身控制（WBC） | ✅ 已发布 |
+| 崎岖地形与阶梯 | ✅ 已发布（Go2 + PiPER-X） |
 | Sim-to-Sim 迁移 | ✅ 已发布 |
 | Sim-to-Real 迁移 | 🔜 即将发布 |
 
@@ -140,6 +148,12 @@ python scripts/rsl_rl/train.py --task GO2-PIPER-X-Flat --num_envs 4096 --headles
 
 # 全身控制训练
 python scripts/rsl_rl/train.py --task GO2-PIPER-X-WBC --num_envs 4096 --headless --max_iterations 5000
+
+# 简单阶梯训练
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-Stairs --num_envs 4096 --headless --max_iterations 8000
+
+# 崎岖地形训练
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-Rough --num_envs 4096 --headless --max_iterations 8000
 ```
 
 ### 推理 / 策略评估
@@ -155,6 +169,69 @@ python scripts/rsl_rl/play.py --task GO2-PIPER-Flat --headless
 python scripts/zero_agent.py --task GO2-PIPER-Flat    # 零动作智能体
 python scripts/random_agent.py --task GO2-PIPER-Flat  # 随机动作智能体
 ```
+
+---
+
+## 地形训练（Go2 + PiPER-X）
+
+除平坦地形与 WBC 之外，Go2 + PiPER-X 平台还提供两个地形任务。它们保留完整的移动 + 末端位姿跟踪
+MDP，仅替换地面、地形感知以及依赖地面的奖励 / 终止项。
+
+| 任务 id | 地形 | 台阶高度 | 课程层数 |
+|---------|------|----------|----------|
+| `GO2-PIPER-X-Stairs` | 阶梯（上行、下行与单跑直梯）+ 轻微起伏 | 3–14 cm | 8 |
+| `GO2-PIPER-X-Rough` | 阶梯、箱体、随机起伏与斜坡 | 4–18 cm | 10 |
+| `GO2-PIPER-X-Stairs-Play`、`GO2-PIPER-X-Rough-Play` | 评估用变体（50 个环境，完整指令范围） | — | — |
+
+### 推荐训练顺序
+
+地形技能逐级迁移效果最好：
+
+1. `GO2-PIPER-X-Flat` — 在平地上学会步态与末端位姿跟踪。
+2. `GO2-PIPER-X-Stairs` — 先引入小台阶（3–14 cm 抬升）。
+3. `GO2-PIPER-X-Rough` — 将地形分布扩展到 18 cm 台阶、斜坡与箱体。
+
+可从上一步继续训练：`--resume --load_run <run> --checkpoint <model_*.pt>`；日志目录结构见
+[MuJoCo 部署](#mujoco-部署)。
+
+### 地形设置
+
+两个地形任务都由
+[terrain_env_cfgs.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/terrain_env_cfgs.py)
+中的 `configure_stairs_terrain()` / `configure_rough_terrain()` 配置，并在平台配置
+[rough_env_cfg.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/config/go2_piper_x/rough_env_cfg.py)
+中调用。相对平坦地形任务，改动如下：
+
+- **地形** — 平面被程序化生成的地形替代
+  （[terrain_cfg.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/terrain_cfg.py)）。
+  子地形尺寸为 8 m × 8 m，网格的行索引即难度等级。
+- **地形课程** — `terrain_levels` 在机器人走过至少半个子地形长度时上移一行，在不足指令距离一半时
+  下移一行。重置时环境只生成在简单行上（`max_init_terrain_level=2`）。
+- **高度扫描** — 在 base 上增加 63 线（0.15 m 分辨率、1.2 m × 0.9 m）的向下射线传感器，并加入
+  policy 与 critic 观测。给 `configure_*_terrain()` 传入 `use_height_scan=False` 可保留平坦地形的
+  观测布局；注意 MuJoCo 部署脚本构建的是平坦布局，因此地形策略无法直接通过它们部署。
+- **base 高度奖励** — `track_base_height_exp` 改为跟踪相对**本地**地形的高度（由高度扫描估计），
+  而非世界坐标系高度，从而在阶梯上依然有效。
+- **姿态惩罚** — `flat_orientation_l2` 从 `-1.0` 放宽到 `-0.4`（阶梯任务为 `-0.5`），允许躯干在上
+  台阶时俯仰。
+- **终止条件** — 新增 `terrain_out_of_bounds`，机器人在到达地形边界时结束回合，与原有的 base 接触、
+  姿态异常终止并存。
+
+### 简单阶梯地形
+
+`straight_stairs`
+（[mdp/terrains.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/mdp/terrains.py)）
+为自定义子地形：从中央平台沿 ±x 对称下行的单跑楼梯，`num_steps` 级踏步，坐落于实心底板之上。台阶
+高度由地形难度插值，楼梯宽度小于子地形宽度，两侧保留平坦区域。机器人从平台上生成。
+
+### 检查地形任务
+
+```bash
+python scripts/check_terrain.py --task GO2-PIPER-X-Stairs --num_envs 8 --headless
+```
+
+该脚本会打印地形网格、子地形组合、课程层数、观测布局以及机器人相对地形的高度，然后用零动作运行若干
+步。它是确认地形与射线传感器配置是否符合预期最快的方式。
 
 ---
 

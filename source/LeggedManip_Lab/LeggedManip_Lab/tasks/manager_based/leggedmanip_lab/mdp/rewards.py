@@ -161,6 +161,41 @@ def base_height_tracking(
     return torch.exp(-height_error / std)
 
 
+def base_height_tracking_terrain(
+    env: ManagerBasedRLEnv,
+    target_height: float,
+    std: float,
+    sensor_cfg: SceneEntityCfg,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Reward maintaining the base at a target height above the *local* terrain.
+
+    The terrain height under the robot is estimated from a downward ray-caster (``height_scanner``).
+    This is required on non-flat terrain, where the world-frame base height changes whenever the
+    robot climbs or descends a step.
+
+    Args:
+        env: The environment instance.
+        target_height: The desired base height above the terrain (in m).
+        std: The exponential kernel scale (in m).
+        sensor_cfg: The scene entity configuration of the terrain height scanner.
+        asset_cfg: The scene entity configuration of the robot.
+    """
+    asset: RigidObject = env.scene[asset_cfg.name]
+    sensor = env.scene.sensors[sensor_cfg.name]
+    # mean hit height of the scan under the robot; rays that missed the terrain return inf,
+    # so fall back to the world-frame height for those environments
+    terrain_height = torch.mean(sensor.data.ray_hits_w[..., 2], dim=1)
+    terrain_height = torch.where(
+        torch.isfinite(terrain_height),
+        terrain_height,
+        torch.zeros_like(terrain_height),
+    )
+    curr_height = asset.data.root_pos_w[:, 2] - terrain_height
+    height_error = torch.abs(target_height - curr_height)
+    return torch.exp(-height_error / std)
+
+
 # ---------------------------------------------------------------------------
 # Root penalties
 # ---------------------------------------------------------------------------
