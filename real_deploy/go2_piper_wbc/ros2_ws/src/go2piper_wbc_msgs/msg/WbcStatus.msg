@@ -1,0 +1,13 @@
+std_msgs/Header header
+string source
+string state
+string fault
+bool lowstate_ok
+bool piper_ok
+bool command_ok
+bool policy_ok
+float32 lowstate_age
+float32 piper_age
+float32 command_age
+float32 loop_hz
+string message

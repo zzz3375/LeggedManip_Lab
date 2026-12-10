@@ -1,0 +1,54 @@
+services:
+  robot:
+    build:
+      context: ../..
+      dockerfile: real_deploy/go2_piper_wbc/Dockerfile
+    image: ${GO2PIPER_IMAGE:-go2piper-wbc:humble}
+    network_mode: host
+    ipc: host
+    pid: host
+    cap_add:
+      - NET_ADMIN
+    environment:
+      DDS_INTERFACE: ${DDS_INTERFACE:-auto}
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      GO2_OUTPUT_MODE: ${GO2_OUTPUT_MODE:-readonly}
+      CONFIG_FILE: /opt/go2piper/config/robot.yaml
+      GO2PIPER_BOOTSTRAP_CONFIG: /opt/go2piper/config/robot.yaml
+    volumes:
+      - ${CONFIG_FILE:-./config/robot.yaml}:/opt/go2piper/config/robot.yaml:ro
+    stdin_open: true
+    tty: true
+    command:
+      - ros2
+      - launch
+      - go2piper_wbc
+      - robot.launch.py
+      - config_file:=/opt/go2piper/config/robot.yaml
+      - go2_output_mode:=${GO2_OUTPUT_MODE:-readonly}
+      - start_piper:=${START_PIPER:-true}
+      - start_fake:=false
+      - start_policy:=${START_POLICY:-true}
+
+  teleop:
+    image: ${GO2PIPER_IMAGE:-go2piper-wbc:humble}
+    network_mode: host
+    ipc: host
+    environment:
+      DDS_INTERFACE: ${DDS_INTERFACE:-auto}
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      DISPLAY: ${DISPLAY:-}
+      CONFIG_FILE: /opt/go2piper/config/robot.yaml
+      GO2PIPER_BOOTSTRAP_CONFIG: /opt/go2piper/config/robot.yaml
+    volumes:
+      - ${CONFIG_FILE:-./config/robot.yaml}:/opt/go2piper/config/robot.yaml:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    stdin_open: true
+    tty: true
+    profiles: ["workstation"]
+    command:
+      - ros2
+      - launch
+      - go2piper_wbc
+      - teleop.launch.py
+      - config_file:=/opt/go2piper/config/robot.yaml

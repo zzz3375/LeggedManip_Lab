@@ -1,0 +1,27 @@
+artifact: policy.onnx
+source: mujoco/deploy/policy/go2_piper/wbc/policy.onnx
+sha256: b4d0a187796157f77f0f79ee6e6748f52ec59c61db3fce2328e205201fb0dfd1
+input_shape: [1, 210]
+output_shape: [1, 18]
+observation_history: 3
+action_scale: 0.25
+action_clip: 10.0
+joint_order:
+  - FR_hip_joint
+  - FR_thigh_joint
+  - FR_calf_joint
+  - FL_hip_joint
+  - FL_thigh_joint
+  - FL_calf_joint
+  - RR_hip_joint
+  - RR_thigh_joint
+  - RR_calf_joint
+  - RL_hip_joint
+  - RL_thigh_joint
+  - RL_calf_joint
+  - joint1
+  - joint2
+  - joint3
+  - joint4
+  - joint5
+  - joint6

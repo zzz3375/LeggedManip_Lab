@@ -1,0 +1,119 @@
+# Go2-Piper WBC real-robot deployment configuration.
+# Hardware agent: start in readonly mode, verify topics and joint signs, then
+# move through damping -> suspended policy -> ground test.
+
+robot_id: go2_piper_01
+
+topics:
+  lowstate: /lowstate
+  lowcmd: /lowcmd
+  go2_status: /go2/status
+  policy_status: /wbc/status
+  policy_armed: /wbc/armed
+  piper_status: /piper/status
+  target_legs: /wbc/target_legs
+  target_arm: /wbc/target_arm
+  wbc_command: /wbc/command
+  piper_joint_states: /piper/joint_states_single
+  piper_joint_ctrl: /piper/joint_ctrl_single
+  piper_arm_status: /piper/arm_status
+  piper_enable_service: /piper/enable_srv
+
+go2:
+  # The launch entrypoint also honors GO2_OUTPUT_MODE. readonly is the safe default.
+  output_mode: readonly
+  lowcmd_rate_hz: 200.0
+  max_joint_rate_rad_s: 8.0
+  damping_kd: 2.0
+  # Unitree LowState/LowCmd motor ordering, which is also the training action order.
+  joint_names:
+    - FR_hip_joint
+    - FR_thigh_joint
+    - FR_calf_joint
+    - FL_hip_joint
+    - FL_thigh_joint
+    - FL_calf_joint
+    - RR_hip_joint
+    - RR_thigh_joint
+    - RR_calf_joint
+    - RL_hip_joint
+    - RL_thigh_joint
+    - RL_calf_joint
+  kps: [30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0]
+  kds: [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6]
+  # Policy/training order: FR, FL, RR, RL.
+  default_angles: [-0.1, 0.8, -1.5, 0.1, 0.8, -1.5, -0.1, 1.0, -1.5, 0.1, 1.0, -1.5]
+  joint_lower: [-1.0472, -1.5708, -2.7227, -1.0472, -1.5708, -2.7227, -1.0472, -0.5236, -2.7227, -1.0472, -0.5236, -2.7227]
+  joint_upper: [1.0472, 3.4907, -0.8378, 1.0472, 3.4907, -0.8378, 1.0472, 4.5379, -0.8378, 1.0472, 4.5379, -0.8378]
+
+piper:
+  can_port: can_piper
+  target_rate_hz: 50.0
+  max_joint_rate_rad_s: 2.0
+  disable_after_deadman_s: 3.0
+  gripper_exist: false
+  joint_lower: [-2.618, 0.0, -2.967, -1.745, -1.22, -2.0944]
+  joint_upper: [2.168, 3.14, 0.0, 1.745, 1.22, 2.0944]
+
+policy:
+  model_path: /opt/go2piper/policy.onnx
+  joint_names:
+    - FR_hip_joint
+    - FR_thigh_joint
+    - FR_calf_joint
+    - FL_hip_joint
+    - FL_thigh_joint
+    - FL_calf_joint
+    - RR_hip_joint
+    - RR_thigh_joint
+    - RR_calf_joint
+    - RL_hip_joint
+    - RL_thigh_joint
+    - RL_calf_joint
+    - joint1
+    - joint2
+    - joint3
+    - joint4
+    - joint5
+    - joint6
+  default_angles: [-0.1, 0.8, -1.5, 0.1, 0.8, -1.5, -0.1, 1.0, -1.5, 0.1, 1.0, -1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  action_scale: [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25]
+  action_clip: 10.0
+  num_hist: 3
+  base_ang_vel_scale: 0.2
+  joint_vel_scale: 0.05
+  # Conservative first-use limits. Expand only after suspended validation.
+  command_limits:
+    vx: [-0.20, 0.20]
+    vy: [-0.20, 0.20]
+    wz: [-0.20, 0.20]
+    x: [0.40, 0.50]
+    y: [-0.08, 0.08]
+    z: [0.45, 0.55]
+
+safety:
+  lowstate_timeout: 0.10
+  piper_timeout: 0.10
+  command_timeout: 0.30
+  go2_target_timeout: 0.25
+  piper_target_timeout: 0.25
+  ramp_seconds: 2.0
+
+teleop:
+  publish_hz: 20.0
+  velocity_step: 0.01
+  position_step: 0.005
+  rpy_step_deg: 2.0
+  initial_pose: [0.425, 0.0, 0.50, 1.0, 0.0, 0.0, 0.0]
+  velocity_limits:
+    vx: [-0.20, 0.20]
+    vy: [-0.20, 0.20]
+    wz: [-0.20, 0.20]
+  position_limits:
+    x: [0.40, 0.50]
+    y: [-0.08, 0.08]
+    z: [0.45, 0.55]
+  rpy_limits_deg:
+    roll: [-10.0, 10.0]
+    pitch: [-10.0, 10.0]
+    yaw: [-10.0, 10.0]
