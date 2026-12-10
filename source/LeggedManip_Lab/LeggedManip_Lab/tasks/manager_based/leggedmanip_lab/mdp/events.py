@@ -30,16 +30,33 @@ def randomize_rigid_body_inertia(
     inertia_distribution_params: tuple[float, float],
     operation: Literal["add", "scale", "abs"],
     distribution: Literal["uniform", "log_uniform", "gaussian"] = "uniform",
+    min_principal_moment: float = 1.0e-9,
 ):
     """Randomize the inertia tensors of the bodies by adding, scaling, or setting random values.
 
-    This function allows randomizing only the diagonal inertia tensor components (xx, yy, zz) of the bodies.
-    The function samples random values from the given distribution parameters and adds, scales, or sets the values
-    into the physics simulation based on the operation.
+    The randomization is applied to the *principal moments* of inertia (the eigenvalues of the
+    inertia tensor), not to the raw ``(xx, yy, zz)`` diagonal entries. The tensor is decomposed,
+    each principal moment is randomized independently, and the tensor is reconstructed from the
+    original principal axes.
+
+    This is required for correctness: a body whose inertia tensor has off-diagonal components of
+    the same order as its diagonal entries (``link4`` of the PiPER-X arm, for instance) is
+    positive-definite but *not* diagonally dominant. Scaling only the ``xx``/``yy``/``zz`` entries
+    of such a tensor breaks positive-definiteness, and PhysX then rejects the result with::
+
+        PhysX error: PxRigidBody::setMassSpaceInertiaTensor(): components must be non-negative
+
+    Scaling the principal moments instead keeps the tensor positive-definite by construction, since
+    every principal moment of a valid inertia tensor is positive.
 
     .. tip::
         This function uses CPU tensors to assign the body inertias. It is recommended to use this function
         only during the initialization of the environment.
+
+    Args:
+        min_principal_moment: Lower bound applied to the principal moments after randomization, in
+            kg*m^2. Only relevant for the ``add`` and ``abs`` operations, which can otherwise produce
+            non-positive moments. Must be positive.
     """
     # extract the used quantities (to enable type-hinting)
     asset: RigidObject | Articulation = env.scene[asset_cfg.name]
@@ -64,19 +81,38 @@ def randomize_rigid_body_inertia(
         env_ids[:, None], body_ids, :
     ].clone()
 
-    # randomize each diagonal element (xx, yy, zz -> indices 0, 4, 8)
-    for idx in [0, 4, 8]:
-        # Extract and randomize the specific diagonal element
-        randomized_inertias = _randomize_prop_by_op(
-            inertias[:, :, idx],
+    # the 9 components are column-major, i.e. ``flat[col * 3 + row]``, so transposing after the
+    # reshape yields the usual ``[row, col]`` matrix layout. Both this and the tensors below are
+    # kept flat over (environment, body) pairs so that they stay aligned with each other.
+    tensors = inertias[env_ids[:, None], body_ids, :].reshape(-1, 3, 3).transpose(-1, -2)
+    # symmetrize to remove the float32 round-trip asymmetry before the eigendecomposition
+    tensors = 0.5 * (tensors + tensors.transpose(-1, -2))
+
+    # decompose into principal axes (columns of the eigenvectors) and principal moments
+    # (eigenvalues, returned in ascending order)
+    principal_moments, principal_axes = torch.linalg.eigh(tensors.double())
+
+    # randomize each principal moment independently. The helper needs a 2D input, hence the
+    # column slice; ``dim_0_ids=None`` randomizes every environment/body pair.
+    for idx in range(3):
+        principal_moments[:, idx : idx + 1] = _randomize_prop_by_op(
+            principal_moments[:, idx : idx + 1],
             inertia_distribution_params,
-            env_ids,
-            body_ids,
-            operation,
-            distribution,
+            None,
+            slice(None),
+            operation=operation,
+            distribution=distribution,
         )
-        # Assign the randomized values back to the inertia tensor
-        inertias[env_ids[:, None], body_ids, idx] = randomized_inertias
+
+    # guard against non-positive moments (only reachable with the ``add``/``abs`` operations)
+    principal_moments.clamp_(min=min_principal_moment)
+
+    # reconstruct the tensor from the randomized moments in the original principal axes
+    reconstructed = principal_axes @ torch.diag_embed(principal_moments) @ principal_axes.transpose(-1, -2)
+    # back to column-major flat components, reshaped to the (env, body, 9) indexing result
+    inertias[env_ids[:, None], body_ids, :] = (
+        reconstructed.transpose(-1, -2).reshape(len(env_ids), len(body_ids), 9).to(inertias.dtype)
+    )
 
     # set the inertia tensors into the physics simulation
     asset.root_physx_view.set_inertias(inertias, env_ids)
