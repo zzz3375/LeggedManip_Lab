@@ -22,11 +22,13 @@ when the "setup_python_env.sh" is run as part of the vs-code launch configuratio
 """
 
 import argparse
+import json
 import os
 import pathlib
-import platform
 import re
 import sys
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 PROJECT_DIR = pathlib.Path(__file__).parents[2]
 """Path to the the project directory."""
@@ -67,6 +69,82 @@ if not os.path.exists(isaacsim_dir):
 
 ISAACSIM_DIR = isaacsim_dir
 """Path to the isaac-sim directory."""
+
+# Isaac Lab packages that are consumed as dependencies of this project. They are usually installed
+# in editable mode from a separate Isaac Lab checkout, i.e. outside this workspace.
+ISAACLAB_PACKAGE_NAMES = (
+    "isaaclab",
+    "isaaclab_assets",
+    "isaaclab_mimic",
+    "isaaclab_rl",
+    "isaaclab_tasks",
+)
+
+
+def get_editable_isaaclab_paths() -> list[str]:
+    """Return the ``python.analysis.extraPaths`` entries for the editable Isaac Lab packages.
+
+    Pylance (and Pyright) do not follow the PEP 660 editable-install import hook, so packages that
+    are installed with ``pip install -e`` from a checkout outside the workspace are not resolved.
+    This looks up the source directory of every Isaac Lab package installed in the current
+    interpreter, and formats it as a workspace-relative ``${workspaceFolder}`` entry when the
+    directory happens to live inside the workspace.
+
+    Returns:
+        A list of quoted ``python.analysis.extraPaths`` entries. Empty if no Isaac Lab package is
+        installed in the current interpreter.
+    """
+    try:
+        from importlib import metadata
+    except ImportError:  # pragma: no cover - Python < 3.8 is not supported by Isaac Lab anyway
+        return []
+
+    path_names = []
+    for package_name in ISAACLAB_PACKAGE_NAMES:
+        try:
+            distribution = metadata.distribution(package_name)
+        except metadata.PackageNotFoundError:
+            # the package is not installed in this interpreter, nothing to add
+            continue
+
+        # the editable install records the source checkout in ``direct_url.json``; fall back to the
+        # package location for a regular (non-editable) installation
+        source_dir = None
+        try:
+            direct_url = distribution.read_text("direct_url.json")
+        except (FileNotFoundError, UnicodeDecodeError):
+            direct_url = None
+        if direct_url:
+            url = json.loads(direct_url).get("url", "")
+            if url.startswith("file:"):
+                source_dir = url2pathname(urlparse(url).path)
+
+        if not source_dir or not os.path.isdir(source_dir):
+            # fall back to the location of the installed package itself
+            try:
+                package = __import__(package_name)
+            except ImportError:
+                continue
+            package_file = getattr(package, "__file__", None)
+            if not package_file:
+                continue
+            source_dir = os.path.dirname(os.path.dirname(os.path.abspath(package_file)))
+
+        if not source_dir or not os.path.isdir(source_dir):
+            continue
+
+        # try to express the path relative to the workspace so that the file stays portable
+        try:
+            rel_path = os.path.relpath(source_dir, PROJECT_DIR)
+        except ValueError:  # e.g. different drives on Windows
+            rel_path = None
+
+        if rel_path is not None and not rel_path.startswith(".."):
+            path_names.append(f'"${{workspaceFolder}}/{rel_path.replace(os.sep, "/")}"')
+        else:
+            path_names.append(f'"{source_dir.replace(os.sep, "/")}"')
+
+    return path_names
 
 
 def overwrite_python_analysis_extra_paths(isaaclab_settings: str) -> str:
@@ -123,6 +201,20 @@ def overwrite_python_analysis_extra_paths(isaaclab_settings: str) -> str:
     isaaclab_extensions = os.listdir(os.path.join(PROJECT_DIR, "source"))
     path_names.extend(['"${workspaceFolder}/source/' + ext + '"' for ext in isaaclab_extensions])
 
+    # add the Isaac Lab packages that are installed in editable mode in the current interpreter.
+    # These live outside the workspace (e.g. a sibling "IsaacLab" checkout) and Pylance does not
+    # follow the PEP 660 editable-install finders, so they have to be listed explicitly.
+    path_names.extend(get_editable_isaaclab_paths())
+
+    # drop duplicates while preserving order
+    seen = set()
+    unique_path_names = []
+    for path_name in path_names:
+        if path_name not in seen:
+            seen.add(path_name)
+            unique_path_names.append(path_name)
+    path_names = unique_path_names
+
     # combine them into a single string
     path_names = ",\n\t\t".expandtabs(4).join(path_names)
     # deal with the path separator being different on Windows and Unix
@@ -153,16 +245,18 @@ def overwrite_default_python_interpreter(isaaclab_settings: str) -> str:
         The settings string with overwritten default python interpreter.
     """
     # read executable name
-    python_exe = os.path.normpath(sys.executable)
+    # note: use forward slashes so that the path can be safely used as a regular expression
+    # replacement string. On Windows, backslashes in the path would otherwise be interpreted as
+    # escape sequences by ``re.sub`` (e.g. "\\U" in "C:\\Users\\..." raises "bad escape \\U").
+    python_exe = sys.executable.replace("\\", "/")
 
-    # replace with Isaac Sim's python.sh or python.bat scripts to make sure python with correct
-    # source paths is set as default
-    if f"kit{os.sep}python{os.sep}bin{os.sep}python" in python_exe:
-        # Check if the OS is Windows or Linux to use appropriate shell file
-        if platform.system() == "Windows":
-            python_exe = python_exe.replace(f"kit{os.sep}python{os.sep}bin{os.sep}python3", "python.bat")
-        else:
-            python_exe = python_exe.replace(f"kit{os.sep}python{os.sep}bin{os.sep}python3", "python.sh")
+    # We make an exception for replacing the default interpreter if the
+    # path (/kit/python/bin/python3) indicates that we are using a local/container
+    # installation of IsaacSim. We will preserve the calling script as the default, python.sh.
+    # We want to use python.sh because it modifies LD_LIBRARY_PATH and PYTHONPATH
+    # (among other envars) that we need for all of our dependencies to be accessible.
+    if "kit/python/bin/python3" in python_exe:
+        return isaaclab_settings
 
     # replace the default python interpreter in the Isaac Lab settings file with the path to the
     # python interpreter in the Isaac Lab directory

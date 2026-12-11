@@ -15,52 +15,13 @@
 from isaaclab.utils import configclass
 
 from isaaclab_rl.rsl_rl import (
-    RslRlOnPolicyRunnerCfg,
     RslRlMLPModelCfg,
+    RslRlOnPolicyRunnerCfg,
     RslRlPpoAlgorithmCfg,
 )
 
-# Flat
-@configclass
-class Go2PiperXFlatPPORunnerCfg(RslRlOnPolicyRunnerCfg):
-    num_steps_per_env = 24
-    check_for_nan = True
-    max_iterations = 10000
-    save_interval = 1000
 
-    experiment_name = "go2_piper_x_flat"
-    actor = RslRlMLPModelCfg(
-        hidden_dims=[512, 256, 128],
-        activation="elu",
-        distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(
-            init_std=1.0,
-            std_type="log",
-        ),
-    )
-    critic = RslRlMLPModelCfg(
-        hidden_dims=[512, 256, 128],
-        activation="elu",
-        distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(
-            init_std=1.0,
-            std_type="log",
-        ),
-    )
-    algorithm = RslRlPpoAlgorithmCfg(
-        value_loss_coef=1.0,
-        use_clipped_value_loss=True,
-        clip_param=0.2,
-        entropy_coef=0.005,
-        num_learning_epochs=5,
-        num_mini_batches=4,
-        learning_rate=5e-4,
-        schedule="adaptive",
-        gamma=0.99,
-        lam=0.95,
-        desired_kl=0.01,
-        max_grad_norm=1.0,
-    )
-
-# WBC
+# Whole-body control on rough terrain (the only Go2 + PiPER-X task)
 @configclass
 class Go2PiperXWBCPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     num_steps_per_env = 24
@@ -68,7 +29,7 @@ class Go2PiperXWBCPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     max_iterations = 10000
     save_interval = 1000
 
-    experiment_name = "go2_piper_x_wbc"
+    experiment_name = "go2_piper_x_wbc_rough"
     actor = RslRlMLPModelCfg(
         hidden_dims=[512, 256, 128],
         activation="elu",
@@ -99,29 +60,3 @@ class Go2PiperXWBCPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         desired_kl=0.01,
         max_grad_norm=1.0,
     )
-
-
-# Rough terrain
-@configclass
-class Go2PiperXRoughPPORunnerCfg(Go2PiperXFlatPPORunnerCfg):
-    def __post_init__(self):
-        super().__post_init__()
-
-        self.experiment_name = "go2_piper_x_rough"
-        # the height scan grows the observation, so keep the same batch size per update
-        self.num_steps_per_env = 24
-        self.max_iterations = 10000
-        self.save_interval = 1000
-
-
-# Simple stairs
-@configclass
-class Go2PiperXStairsPPORunnerCfg(Go2PiperXFlatPPORunnerCfg):
-    def __post_init__(self):
-        super().__post_init__()
-
-        self.experiment_name = "go2_piper_x_stairs"
-        self.num_steps_per_env = 24
-        self.max_iterations = 8000
-        self.save_interval = 1000
-

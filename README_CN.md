@@ -74,6 +74,8 @@ Go2 + 松灵 PiPER-X 平台还额外支持地形训练：
 
 * 请根据 [Isaac Lab 官方安装指南](https://isaac-sim.github.io/IsaacLab/main/source/setup/installation/index.html) 安装 Isaac Lab。
   推荐使用 conda 安装方式，因为它可以更方便地在终端中调用 Python 脚本。
+* **Windows 用户**请先看 [Windows 环境配置指南](docs/WINDOWS_SETUP_CN.md)：含 Isaac Sim 5.1.0 带 GUI 的安装步骤、
+  环境自检脚本（`scripts/check_windows_env.ps1`）与常见故障排查表。
 
 > [!IMPORTANT]
 > 本仓库当前面向 Isaac Lab `main` branch 中较新的 RSL-RL 配置 API。
@@ -143,18 +145,21 @@ python scripts/rsl_rl/train.py --task GO2-PIPER-WBC --num_envs 4096 --headless -
 上述命令适用于所有已注册平台，只需替换 `--task` 即可。若使用 Go2 + 松灵 PiPER-X（球形腕，见[支持的机器人平台](#支持的机器人平台)）：
 
 ```bash
-# 平坦地形训练
-python scripts/rsl_rl/train.py --task GO2-PIPER-X-Flat --num_envs 4096 --headless --max_iterations 5000
-
-# 全身控制训练
-python scripts/rsl_rl/train.py --task GO2-PIPER-X-WBC --num_envs 4096 --headless --max_iterations 5000
-
-# 简单阶梯训练
-python scripts/rsl_rl/train.py --task GO2-PIPER-X-Stairs --num_envs 4096 --headless --max_iterations 8000
-
-# 崎岖地形训练
-python scripts/rsl_rl/train.py --task GO2-PIPER-X-Rough --num_envs 4096 --headless --max_iterations 8000
+# 崎岖地形上的全身控制训练（末端位姿指令 + 基座速度指令）
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-WBC --num_envs 4096 --headless --max_iterations 8000
 ```
+
+> **Go2 + PiPER-X 任务**：该平台只注册一个任务族 `GO2-PIPER-X-WBC`（+ `GO2-PIPER-X-WBC-Play`），
+> 即在地形上训练的全身控制任务。policy 采用**部署用观测布局 —— 210 = 70 × 3 帧历史，不含地形高度
+> 扫描 —— 动作 18 维**（12 个腿部关节 + 6 个机械臂关节），因此 `mujoco/deploy` 的 MuJoCo / 真机链路
+> 可以原样运行。末端位姿使用 WBC 指令
+> （[pose_command_wbc.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/mdp/pose_command_wbc.py)）：
+> 位置在 `link0` 系采样（z 为世界系高度），姿态由目标方向**反解得到**而不再独立采样；对应奖励为
+> `position_command_error_exp`（位置 `4.5`、姿态 `-4.0`）。
+>
+> ```bash
+> python scripts/rsl_rl/play.py --task GO2-PIPER-X-WBC-Play --headless
+> ```
 
 ### 推理 / 策略评估
 
@@ -172,50 +177,39 @@ python scripts/random_agent.py --task GO2-PIPER-Flat  # 随机动作智能体
 
 ---
 
-## 地形训练（Go2 + PiPER-X）
+## 崎岖地形 WBC（Go2 + PiPER-X）
 
-除平坦地形与 WBC 之外，Go2 + PiPER-X 平台还提供两个地形任务。它们保留完整的移动 + 末端位姿跟踪
-MDP，仅替换地面、地形感知以及依赖地面的奖励 / 终止项。
+`GO2-PIPER-X-WBC` 是 Go2 + PiPER-X 平台唯一的任务：在程序化生成的崎岖地形上训练全身控制
+（末端位姿 + 基座速度），并带地形课程。
 
 | 任务 id | 地形 | 台阶高度 | 课程层数 |
 |---------|------|----------|----------|
-| `GO2-PIPER-X-Stairs` | 阶梯（上行、下行与单跑直梯）+ 轻微起伏 | 3–14 cm | 8 |
-| `GO2-PIPER-X-Rough` | 阶梯、箱体、随机起伏与斜坡 | 4–18 cm | 10 |
-| `GO2-PIPER-X-Stairs-Play`、`GO2-PIPER-X-Rough-Play` | 评估用变体（50 个环境，完整指令范围） | — | — |
+| `GO2-PIPER-X-WBC` | 阶梯、箱体、随机起伏与斜坡 | 4–18 cm | 10 |
+| `GO2-PIPER-X-WBC-Play` | 评估用变体（50 个环境、完整指令范围、可在整个地形上生成） | — | — |
 
-### 推荐训练顺序
-
-地形技能逐级迁移效果最好：
-
-1. `GO2-PIPER-X-Flat` — 在平地上学会步态与末端位姿跟踪。
-2. `GO2-PIPER-X-Stairs` — 先引入小台阶（3–14 cm 抬升）。
-3. `GO2-PIPER-X-Rough` — 将地形分布扩展到 18 cm 台阶、斜坡与箱体。
-
-可从上一步继续训练：`--resume --load_run <run> --checkpoint <model_*.pt>`；日志目录结构见
-[MuJoCo 部署](#mujoco-部署)。
-
-### 地形设置
-
-两个地形任务都由
+地形由
 [terrain_env_cfgs.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/terrain_env_cfgs.py)
-中的 `configure_stairs_terrain()` / `configure_rough_terrain()` 配置，并在平台配置
-[rough_env_cfg.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/config/go2_piper_x/rough_env_cfg.py)
-中调用。相对平坦地形任务，改动如下：
+中的 `configure_rough_terrain()` 配置，并在平台配置
+[wbc_env_cfg.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/config/go2_piper_x/wbc_env_cfg.py)
+中调用。这样设计的原因：
 
 - **地形** — 平面被程序化生成的地形替代
   （[terrain_cfg.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/terrain_cfg.py)）。
   子地形尺寸为 8 m × 8 m，网格的行索引即难度等级。
 - **地形课程** — `terrain_levels` 在机器人走过至少半个子地形长度时上移一行，在不足指令距离一半时
   下移一行。重置时环境只生成在简单行上（`max_init_terrain_level=2`）。
-- **高度扫描** — 在 base 上增加 63 线（0.15 m 分辨率、1.2 m × 0.9 m）的向下射线传感器，并加入
-  policy 与 critic 观测。给 `configure_*_terrain()` 传入 `use_height_scan=False` 可保留平坦地形的
-  观测布局；注意 MuJoCo 部署脚本构建的是平坦布局，因此地形策略无法直接通过它们部署。
-- **base 高度奖励** — `track_base_height_exp` 改为跟踪相对**本地**地形的高度（由高度扫描估计），
-  而非世界坐标系高度，从而在阶梯上依然有效。
-- **姿态惩罚** — `flat_orientation_l2` 从 `-1.0` 放宽到 `-0.4`（阶梯任务为 `-0.5`），允许躯干在上
-  台阶时俯仰。
+- **不含高度扫描 → 210 维 policy** — `configure_rough_terrain(use_height_scan=False)` 保留部署用观测
+  布局（不含地形项）。策略对地形是"盲"的，但可以在真机上原样运行；63 线高度扫描会让 policy 变成
+  399 维，且真机上需要额外合成该扫描。
+- **关闭 base 高度奖励** — 没有地形估计时，世界系高度目标会惩罚爬台阶，因此移除
+  `track_base_height_exp`。若训练中发现机器人下蹲，应补充一个地形相对的高度估计（例如用足端位置），
+  而不是恢复世界系项。
+- **姿态惩罚** — `flat_orientation_l2` 从 `-1.0` 放宽到 `-0.4`，允许躯干在上台阶时俯仰。
 - **终止条件** — 新增 `terrain_out_of_bounds`，机器人在到达地形边界时结束回合，与原有的 base 接触、
   姿态异常终止并存。
+
+同一任务的后续训练可用 `--resume --load_run <run> --checkpoint <model_*.pt>` 继续；输入 / 输出布局
+保持不变。
 
 ### 简单阶梯地形
 
@@ -224,14 +218,14 @@ MDP，仅替换地面、地形感知以及依赖地面的奖励 / 终止项。
 为自定义子地形：从中央平台沿 ±x 对称下行的单跑楼梯，`num_steps` 级踏步，坐落于实心底板之上。台阶
 高度由地形难度插值，楼梯宽度小于子地形宽度，两侧保留平坦区域。机器人从平台上生成。
 
-### 检查地形任务
+### 检查任务
 
 ```bash
-python scripts/check_terrain.py --task GO2-PIPER-X-Stairs --num_envs 8 --headless
+python scripts/check_terrain.py --task GO2-PIPER-X-WBC --num_envs 8 --headless
 ```
 
-该脚本会打印地形网格、子地形组合、课程层数、观测布局以及机器人相对地形的高度，然后用零动作运行若干
-步。它是确认地形与射线传感器配置是否符合预期最快的方式。
+该脚本会打印地形网格、子地形组合、课程层数、观测布局（policy `210`、action `18`）以及机器人相对
+地形的高度，然后用零动作运行若干步。
 
 ---
 
@@ -291,6 +285,8 @@ python mujoco/deploy/deploy_mujoco/go2_piper/go2_piper.py config.yaml
 ## 文档
 
 - [环境参数、项目结构与关键文件说明](docs/ENV_DETAILS_CN.md)
+- [Windows 环境配置指南（Isaac Sim 5.1.0 + GUI）](docs/WINDOWS_SETUP_CN.md)
+- [WBC 混合坐标系说明](docs/WBC_MIXED_FRAME_CN.md)
 
 
 ---

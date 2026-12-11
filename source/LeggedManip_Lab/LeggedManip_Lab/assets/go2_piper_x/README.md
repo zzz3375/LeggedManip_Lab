@@ -70,24 +70,18 @@ Registered from `tasks/manager_based/leggedmanip_lab/config/go2_piper_x/`:
 
 | Task id | Description |
 |---------|-------------|
-| `GO2-PIPER-X-Flat` | Flat-terrain locomotion |
-| `GO2-PIPER-X-Flat-Play` | Flat, evaluation settings |
-| `GO2-PIPER-X-WBC` | Whole-body control (EE pose + base velocity) |
-| `GO2-PIPER-X-WBC-Play` | WBC, evaluation settings |
-| `GO2-PIPER-X-Stairs` | Simple staircases (3–12 cm steps), terrain curriculum |
-| `GO2-PIPER-X-Stairs-Play` | Stairs, evaluation settings |
-| `GO2-PIPER-X-Rough` | Mixed rough terrain (stairs, boxes, bumps, slopes) |
-| `GO2-PIPER-X-Rough-Play` | Rough terrain, evaluation settings |
+| `GO2-PIPER-X-WBC` | Whole-body control on rough terrain (EE pose + base velocity), 210-dim deployable policy |
+| `GO2-PIPER-X-WBC-Play` | Same task with evaluation settings |
 
 ```bash
 python scripts/rsl_rl/train.py --task GO2-PIPER-X-WBC --num_envs 4096 --headless
 python scripts/rsl_rl/play.py  --task GO2-PIPER-X-WBC-Play --headless
-
-# terrain tasks add a height scan, a terrain-relative base-height reward and a terrain curriculum
-python scripts/rsl_rl/train.py --task GO2-PIPER-X-Stairs --num_envs 4096 --headless
-python scripts/rsl_rl/train.py --task GO2-PIPER-X-Rough  --num_envs 4096 --headless
-python scripts/check_terrain.py --task GO2-PIPER-X-Rough --num_envs 8 --headless
+python scripts/check_terrain.py --task GO2-PIPER-X-WBC --num_envs 8 --headless
 ```
+
+The policy observation is the layout the MuJoCo deployment builds (210 = 70 × 3, no height scan) and
+the action is 18-dimensional (12 leg joints + 6 arm joints), so the trained policy can be deployed
+unchanged.
 
 ## Notes / limitations
 

@@ -11,42 +11,35 @@
 
 ## 任务变体
 
-每个平台注册 `Flat` 与 `WBC` 任务。Go2 + PiPER-X 平台额外注册两个地形任务，它们共享同一 MDP，只替换
-地面以及依赖地面的项（见[地形任务](#地形任务)）。
+每个平台注册 `Flat` 与 `WBC` 任务。Go2 + PiPER-X 是例外：只注册一个任务，即在地形上训练、采用部署
+观测布局的 WBC 任务（见[地形任务](#地形任务)）。
 
 | 任务族 | 已注册 id |
 |--------|-----------|
-| Flat | `GO2-PIPER-X-Flat`、`GO2-PIPER-X-Flat-Play` |
-| WBC | `GO2-PIPER-X-WBC`、`GO2-PIPER-X-WBC-Play` |
-| Stairs | `GO2-PIPER-X-Stairs`、`GO2-PIPER-X-Stairs-Play` |
-| Rough | `GO2-PIPER-X-Rough`、`GO2-PIPER-X-Rough-Play` |
+| WBC（崎岖地形） | `GO2-PIPER-X-WBC`、`GO2-PIPER-X-WBC-Play` |
 
 ---
 
 ## 地形任务
 
-地形任务通过在平台配置的 `__post_init__` 中调用 `terrain_env_cfgs.py` 的
-`configure_stairs_terrain()` / `configure_rough_terrain()` 构建。这些辅助函数修改一个已完成初始化的
-平坦配置，并应用：
+地形通过在平台配置的 `__post_init__` 中调用 `terrain_env_cfgs.py` 的 `configure_rough_terrain()`
+启用。该辅助函数修改一个已完成初始化的配置，并应用：
 
-| 方面 | 平坦地形任务 | 地形任务 |
-|------|--------------|----------|
-| 地面 | 无限平面 | 生成式地形网格（`terrain_type="generator"`）|
-| 观测 | 无地形项 | `height_scan`（63 线、0.15 m、1.2 m × 0.9 m）加入 `policy` 与 `critic` |
-| base 高度奖励 | 世界坐标系高度 | 相对本地地形的高度（由扫描估计）|
-| `flat_orientation_l2` | `-1.0` | `-0.4`（阶梯任务 `-0.5`）|
-| 课程 | 速度与位姿指令范围 | + `terrain_levels` |
-| 终止条件 | `time_out`、`base_contact`、`bad_orientation` | + `terrain_out_of_bounds` |
-| 场景实体 | — | `height_scanner`（RayCaster）|
+| 方面 | `GO2-PIPER-X-WBC` 的取值 |
+|------|--------------------------|
+| 地面 | 生成式地形网格（`terrain_type="generator"`）|
+| 观测 | 不含地形项：policy 保持 210 = 70 × 3，与部署布局一致 |
+| base 高度奖励 | 关闭（`track_base_height_exp = None`）：世界系高度目标会惩罚爬台阶 |
+| `flat_orientation_l2` | `-0.4` |
+| 课程 | + `terrain_levels` |
+| 终止条件 | + `terrain_out_of_bounds` |
 
 ### 地形生成
 
 `terrain_cfg.py` 构建地形生成器配置。每个子地形为 8 m × 8 m，网格行索引即难度等级，地形课程据此工作：
 
 - **Rough** — 10 × 10 网格，难度 0→1：金字塔阶梯（4–18 cm）、倒金字塔阶梯、单跑直梯（4–16 cm）、
-  随机箱体、随机起伏与梯形斜坡。
-- **Stairs** — 8 × 10 网格，难度 0→0.7：金字塔阶梯（3–14 cm）、倒金字塔阶梯、单跑直梯（3–12 cm）、
-  轻微起伏与低箱体。
+  随机箱体、随机起伏与梯形斜坡。`GO2-PIPER-X-WBC` 使用该组合。
 
 自定义的 `straight_stairs` 子地形位于 `mdp/terrains.py`。它从中央平台沿 ±x 对称下行，坐落于实心底板
 之上，因此周围地面平整。台阶高度随地形难度变化；楼梯宽度小于子地形宽度，机器人可从两侧绕行。
@@ -94,7 +87,7 @@ LeggedManip_Lab/
 │           └── config/                      # 各机器人 Gym 注册 + 环境变体
 │               ├── go2_arx5/
 │               ├── go2_piper/
-│               ├── go2_piper_x/             #   flat / wbc / rough（阶梯 + 崎岖任务）
+│               ├── go2_piper_x/             #   wbc_env_cfg.py（崎岖地形 WBC）
 │               └── ...
 └── mujoco/deploy/deploy_mujoco/         # 各平台 MuJoCo 部署脚本
     ├── go2_arx5/
@@ -121,5 +114,5 @@ LeggedManip_Lab/
 | `mdp/terrains.py` | 自定义地形生成器，目前为带顶部平台的 `straight_stairs` 单跑楼梯 |
 | `mdp/curriculums.py` | 课程学习逻辑，根据训练进度动态扩展速度、位姿指令范围和地形难度 |
 | `mdp/events.py` | 域随机化，包括物理材质、质量、质心、执行器增益、惯量和外力扰动 |
-| `config/{robot}/` | 每个机器人包含两个环境配置文件和一个 PPO 智能体配置文件，均继承自核心配置并覆盖机器人特定参数；Go2 + PiPER-X 另有 `rough_env_cfg.py` 承载地形任务 |
+| `config/{robot}/` | 每个机器人包含环境配置文件与 PPO 智能体配置文件，均继承自核心配置并覆盖机器人特定参数；Go2 + PiPER-X 只保留 `wbc_env_cfg.py`（崎岖地形 WBC，210 维可部署观测） |
 | `assets/{robot}/` | USD 关节文件及 Python 关节配置，定义关节限位、执行器参数和碰撞几何 |

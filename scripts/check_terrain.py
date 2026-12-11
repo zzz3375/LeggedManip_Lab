@@ -19,7 +19,7 @@ prints the generated sub-terrain grid (rows = curriculum levels) and the observa
 then steps the environment with zero actions for a few steps.
 
 Example:
-    python scripts/check_terrain.py --task GO2-PIPER-X-Stairs --num_envs 8 --headless
+    python scripts/check_terrain.py --task GO2-PIPER-X-WBC --num_envs 8 --headless
 """
 
 """Launch Isaac Sim Simulator first."""

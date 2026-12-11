@@ -9,34 +9,30 @@
 
 ## Task Variants
 
-Every platform registers the `Flat` and `WBC` tasks. The Go2 + PiPER-X platform additionally
-registers two terrain tasks that share the same MDP but replace the ground and the terms that
-depend on it (see [Terrain Tasks](#terrain-tasks)).
+Every platform registers the `Flat` and `WBC` tasks. The Go2 + PiPER-X platform is the exception: it
+registers a single task, the WBC task trained on the rough terrain with the deployment observation
+layout (see [Terrain Tasks](#terrain-tasks)).
 
 | Task family | Registered ids |
 |-------------|----------------|
-| Flat | `GO2-PIPER-X-Flat`, `GO2-PIPER-X-Flat-Play` |
-| WBC | `GO2-PIPER-X-WBC`, `GO2-PIPER-X-WBC-Play` |
-| Stairs | `GO2-PIPER-X-Stairs`, `GO2-PIPER-X-Stairs-Play` |
-| Rough | `GO2-PIPER-X-Rough`, `GO2-PIPER-X-Rough-Play` |
+| WBC (rough terrain) | `GO2-PIPER-X-WBC`, `GO2-PIPER-X-WBC-Play` |
 
 ---
 
 ## Terrain Tasks
 
-The terrain tasks are built by calling `configure_stairs_terrain()` / `configure_rough_terrain()`
-from `terrain_env_cfgs.py` in the `__post_init__` of the platform config. The helpers mutate an
-already initialised flat configuration and apply:
+The terrain is enabled by calling `configure_rough_terrain()` from `terrain_env_cfgs.py` in the
+`__post_init__` of the platform config. The helper mutates an already initialised configuration and
+applies:
 
-| Aspect | Flat task | Terrain task |
-|--------|-----------|--------------|
-| Ground | Infinite plane | Generated terrain grid (`terrain_type="generator"`) |
-| Observation | No terrain term | `height_scan` (63 rays, 0.15 m, 1.2 m × 0.9 m) in `policy` and `critic` |
-| Base height reward | World-frame height | Height above the local terrain (from the scan) |
-| `flat_orientation_l2` | `-1.0` | `-0.4` (stairs `-0.5`) |
-| Curriculum | Velocity and pose command ranges | + `terrain_levels` |
-| Terminations | `time_out`, `base_contact`, `bad_orientation` | + `terrain_out_of_bounds` |
-| Scene entity | — | `height_scanner` (RayCaster) |
+| Aspect | Value for `GO2-PIPER-X-WBC` |
+|--------|-----------------------------|
+| Ground | Generated terrain grid (`terrain_type="generator"`) |
+| Observation | No terrain term: the policy stays at 210 = 70 × 3 for deployment parity |
+| Base height reward | Disabled (`track_base_height_exp = None`): a world-frame target would penalise climbing |
+| `flat_orientation_l2` | `-0.4` |
+| Curriculum | + `terrain_levels` |
+| Terminations | + `terrain_out_of_bounds` |
 
 ### Terrain generation
 
@@ -45,8 +41,7 @@ grid row index is the difficulty level, which the terrain curriculum exploits:
 
 - **Rough** — 10 × 10 grid, difficulty 0→1: pyramid stairs (4–18 cm), inverted pyramid stairs,
   single-flight straight stairs (4–16 cm), random boxes, random uniform bumps, and trapezoid slopes.
-- **Stairs** — 8 × 10 grid, difficulty 0→0.7: pyramid stairs (3–14 cm), inverted pyramid stairs,
-  single-flight straight stairs (3–12 cm), light bumps and low boxes.
+  This is the mix used by `GO2-PIPER-X-WBC`.
 
 The custom `straight_stairs` sub-terrain lives in `mdp/terrains.py`. It builds a staircase that
 descends symmetrically along ±x from a central landing, sitting on a solid slab so the surrounding
@@ -96,7 +91,7 @@ LeggedManip_Lab/
 │           └── config/                      # Per-robot Gym registration + env variants
 │               ├── go2_arx5/                #   flat_env_cfg / wbc_env_cfg
 │               ├── go2_piper/
-│               ├── go2_piper_x/             #   flat / wbc / rough (stairs + rough tasks)
+│               ├── go2_piper_x/             #   wbc_env_cfg.py (WBC on rough terrain)
 │               ├── go1_arx5/
 │               ├── go1_wx250s/
 │               ├── b2_z1/
@@ -127,5 +122,5 @@ LeggedManip_Lab/
 | `mdp/terrains.py` | Custom terrain generators, currently the `straight_stairs` single-flight staircase with a top landing. |
 | `mdp/curriculums.py` | Curriculum learning logic that progressively expands command ranges (velocity, pose) and terrain difficulty based on training performance. |
 | `mdp/events.py` | Domain randomization — physics materials, mass, center of mass, actuator gains, inertia, and push events. |
-| `config/{robot}/` | Each robot has two env configs (`flat_env_cfg.py`, `wbc_env_cfg.py`) and a PPO agent config (`agents/rsl_rl_ppo_cfg.py`). They inherit from the core `LeggedManipLabEnvCfg` and override robot-specific settings. Go2 + PiPER-X adds `rough_env_cfg.py` for the terrain tasks. |
+| `config/{robot}/` | Each robot has two env configs (`flat_env_cfg.py`, `wbc_env_cfg.py`) and a PPO agent config (`agents/rsl_rl_ppo_cfg.py`). They inherit from the core `LeggedManipLabEnvCfg` and override robot-specific settings. Go2 + PiPER-X ships only `wbc_env_cfg.py` (WBC on rough terrain, deployable 210-dim observation). |
 | `assets/{robot}/` | USD articulation files and Python articulation configs defining joint limits, actuator parameters, and collision geometry for each robot. |

@@ -25,6 +25,7 @@ with `Isaac` in their name.
 """Launch Isaac Sim Simulator first."""
 
 import argparse
+import sys
 
 from isaaclab.app import AppLauncher
 
@@ -61,7 +62,11 @@ def main():
     index = 0
     # acquire all Isaac environments names
     for task_spec in gym.registry.values():
-        if "LeggedManip" not in task_spec.entry_point:
+        # Identify this extension's tasks by their config entry point. The gym `entry_point` is the
+        # generic `isaaclab.envs:ManagerBasedRLEnv` and is shared by every Isaac Lab task, so it
+        # cannot be used to tell our environments apart from the rest of the registry.
+        env_cfg_entry_point = str(task_spec.kwargs.get("env_cfg_entry_point", ""))
+        if "LeggedManip" not in env_cfg_entry_point:
             continue
         if args_cli.keyword is None or args_cli.keyword.lower() in task_spec.id.lower():
             # add details to table
@@ -69,7 +74,12 @@ def main():
             # increment count
             index += 1
 
-    print(table)
+    if index == 0:
+        print("No LeggedManip_Lab environments found.")
+    else:
+        print(table)
+    # Isaac Sim swallows buffered stdout when the app closes, so flush before returning.
+    sys.stdout.flush()
 
 
 if __name__ == "__main__":
