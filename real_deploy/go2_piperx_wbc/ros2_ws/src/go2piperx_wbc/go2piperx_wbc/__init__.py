@@ -1,1 +1,1 @@
-"""Go2-Piper whole-body-control deployment nodes."""
+"""Go2 + PiPER-X whole-body-control deployment nodes."""

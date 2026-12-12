@@ -2,7 +2,7 @@
 set -euo pipefail
 
 source_iface="${1:-can0}"
-target_iface="${2:-can_piper}"
+target_iface="${2:-can_piperx}"
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Run as root: sudo $0 ${source_iface} ${target_iface}" >&2
@@ -16,4 +16,4 @@ if [[ "${source_iface}" != "${target_iface}" ]]; then
 fi
 ip link set "${target_iface}" up
 ip -details link show "${target_iface}"
-echo "Piper CAN ready: ${target_iface} @ 1000000 bit/s"
+echo "PiPER-X CAN ready: ${target_iface} @ 1000000 bit/s"

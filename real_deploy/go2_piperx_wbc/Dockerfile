@@ -45,29 +45,30 @@ RUN python3 -m pip install --upgrade pip && \
 
 # Drivers are vendored under ros2_ws/src/third_party so the image is
 # reproducible and does not clone mutable branches during Docker builds.
-COPY real_deploy/go2_piper_wbc/ros2_ws/src /opt/go2piper_ws/src
+COPY real_deploy/go2_piperx_wbc/ros2_ws/src /opt/go2piperx_ws/src
 RUN source /opt/ros/humble/setup.bash && \
-    cd /opt/go2piper_ws && \
+    cd /opt/go2piperx_ws && \
     colcon build --symlink-install \
-      --base-paths /opt/go2piper_ws/src \
+      --base-paths /opt/go2piperx_ws/src \
       --packages-select \
         unitree_go unitree_api \
         piper_msgs piper \
-        go2piper_wbc_msgs go2piper_io go2piper_wbc \
+        go2piperx_wbc_msgs go2piperx_io go2piperx_wbc \
       --event-handlers console_direct+
 
-COPY mujoco/deploy/policy/go2_piper/wbc/policy.onnx /opt/go2piper/policy.onnx
-COPY real_deploy/go2_piper_wbc/config /opt/go2piper/config
-COPY real_deploy/go2_piper_wbc/scripts/entrypoint.sh /usr/local/bin/go2piper-entrypoint
-COPY real_deploy/go2_piper_wbc/docs /opt/go2piper/docs
-RUN chmod +x /usr/local/bin/go2piper-entrypoint
+ARG POLICY_PATH=mujoco/deploy/policy/go2_piper_x/wbc/policy.onnx
+COPY ${POLICY_PATH} /opt/go2piperx/policy.onnx
+COPY real_deploy/go2_piperx_wbc/config /opt/go2piperx/config
+COPY real_deploy/go2_piperx_wbc/scripts/entrypoint.sh /usr/local/bin/go2piperx-entrypoint
+COPY real_deploy/go2_piperx_wbc/docs /opt/go2piperx/docs
+RUN chmod +x /usr/local/bin/go2piperx-entrypoint
 
-ENV GO2PIPER_BOOTSTRAP_CONFIG=/opt/go2piper/config/robot.yaml
-ENV CONFIG_FILE=/opt/go2piper/config/robot.yaml
+ENV GO2PIPERX_BOOTSTRAP_CONFIG=/opt/go2piperx/config/robot.yaml
+ENV CONFIG_FILE=/opt/go2piperx/config/robot.yaml
 ENV GO2_OUTPUT_MODE=readonly
 ENV DDS_INTERFACE=auto
 ENV ROS_DOMAIN_ID=0
 
-WORKDIR /opt/go2piper
-ENTRYPOINT ["/usr/local/bin/go2piper-entrypoint"]
-CMD ["ros2", "launch", "go2piper_wbc", "robot.launch.py", "go2_output_mode:=readonly"]
+WORKDIR /opt/go2piperx
+ENTRYPOINT ["/usr/local/bin/go2piperx-entrypoint"]
+CMD ["ros2", "launch", "go2piperx_wbc", "robot.launch.py", "go2_output_mode:=readonly"]

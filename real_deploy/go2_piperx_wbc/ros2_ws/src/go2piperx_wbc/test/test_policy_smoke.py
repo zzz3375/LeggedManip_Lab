@@ -7,17 +7,17 @@ import numpy as np
 import onnxruntime as ort
 import yaml
 
-from go2piper_wbc.config import load_config
-from go2piper_wbc.core import ObservationHistory, projected_gravity, quat_from_rpy_deg
+from go2piperx_wbc.config import load_config
+from go2piperx_wbc.core import ObservationHistory, projected_gravity, quat_from_rpy_deg
 
 
 HERE = Path(__file__).resolve()
 REPO_ROOT = HERE.parents[6]
-CONFIG = REPO_ROOT / "real_deploy/go2_piper_wbc/config/robot.yaml"
+CONFIG = REPO_ROOT / "real_deploy/go2_piperx_wbc/config/robot.yaml"
 MODEL = Path(
     os.environ.get(
-        "GO2PIPER_TEST_MODEL",
-        REPO_ROOT / "mujoco/deploy/policy/go2_piper/wbc/policy.onnx",
+        "GO2PIPERX_TEST_MODEL",
+        REPO_ROOT / "mujoco/deploy/policy/go2_piper_x/wbc/policy.onnx",
     )
 )
 
@@ -25,6 +25,8 @@ MODEL = Path(
 def test_config_contract() -> None:
     cfg = load_config(CONFIG)
     policy = cfg["policy"]
+    assert "piperx" in cfg
+    assert "piper" not in cfg
     assert len(policy["joint_names"]) == 18
     assert len(policy["default_angles"]) == 18
     assert len(policy["action_scale"]) == 18
@@ -56,6 +58,7 @@ def test_quaternion_helpers() -> None:
 
 
 def test_onnx_policy_shape() -> None:
+    assert "go2_piper_x" in str(MODEL)
     session = ort.InferenceSession(str(MODEL), providers=["CPUExecutionProvider"])
     output = session.run(None, {session.get_inputs()[0].name: np.zeros((1, 210), np.float32)})[0]
     assert output.shape == (1, 18)

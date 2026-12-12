@@ -2,8 +2,8 @@ services:
   robot:
     build:
       context: ../..
-      dockerfile: real_deploy/go2_piper_wbc/Dockerfile
-    image: ${GO2PIPER_IMAGE:-go2piper-wbc:humble}
+      dockerfile: real_deploy/go2_piperx_wbc/Dockerfile
+    image: ${GO2PIPERX_IMAGE:-go2piperx-wbc:humble}
     network_mode: host
     ipc: host
     pid: host
@@ -13,35 +13,35 @@ services:
       DDS_INTERFACE: ${DDS_INTERFACE:-auto}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
       GO2_OUTPUT_MODE: ${GO2_OUTPUT_MODE:-readonly}
-      CONFIG_FILE: /opt/go2piper/config/robot.yaml
-      GO2PIPER_BOOTSTRAP_CONFIG: /opt/go2piper/config/robot.yaml
+      CONFIG_FILE: /opt/go2piperx/config/robot.yaml
+      GO2PIPERX_BOOTSTRAP_CONFIG: /opt/go2piperx/config/robot.yaml
     volumes:
-      - ${CONFIG_FILE:-./config/robot.yaml}:/opt/go2piper/config/robot.yaml:ro
+      - ${CONFIG_FILE:-./config/robot.yaml}:/opt/go2piperx/config/robot.yaml:ro
     stdin_open: true
     tty: true
     command:
       - ros2
       - launch
-      - go2piper_wbc
+      - go2piperx_wbc
       - robot.launch.py
-      - config_file:=/opt/go2piper/config/robot.yaml
+      - config_file:=/opt/go2piperx/config/robot.yaml
       - go2_output_mode:=${GO2_OUTPUT_MODE:-readonly}
-      - start_piper:=${START_PIPER:-true}
+      - start_piperx:=${START_PIPERX:-true}
       - start_fake:=false
       - start_policy:=${START_POLICY:-true}
 
   teleop:
-    image: ${GO2PIPER_IMAGE:-go2piper-wbc:humble}
+    image: ${GO2PIPERX_IMAGE:-go2piperx-wbc:humble}
     network_mode: host
     ipc: host
     environment:
       DDS_INTERFACE: ${DDS_INTERFACE:-auto}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
       DISPLAY: ${DISPLAY:-}
-      CONFIG_FILE: /opt/go2piper/config/robot.yaml
-      GO2PIPER_BOOTSTRAP_CONFIG: /opt/go2piper/config/robot.yaml
+      CONFIG_FILE: /opt/go2piperx/config/robot.yaml
+      GO2PIPERX_BOOTSTRAP_CONFIG: /opt/go2piperx/config/robot.yaml
     volumes:
-      - ${CONFIG_FILE:-./config/robot.yaml}:/opt/go2piper/config/robot.yaml:ro
+      - ${CONFIG_FILE:-./config/robot.yaml}:/opt/go2piperx/config/robot.yaml:ro
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
     stdin_open: true
     tty: true
@@ -49,6 +49,6 @@ services:
     command:
       - ros2
       - launch
-      - go2piper_wbc
+      - go2piperx_wbc
       - teleop.launch.py
-      - config_file:=/opt/go2piper/config/robot.yaml
+      - config_file:=/opt/go2piperx/config/robot.yaml

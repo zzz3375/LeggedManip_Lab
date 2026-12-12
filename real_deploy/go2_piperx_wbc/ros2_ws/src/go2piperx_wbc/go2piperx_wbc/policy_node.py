@@ -12,7 +12,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 from unitree_go.msg import LowState
 
-from go2piper_wbc_msgs.msg import WbcCommand, WbcStatus
+from go2piperx_wbc_msgs.msg import WbcCommand, WbcStatus
 
 from .config import load_config, section
 from .core import (
@@ -34,7 +34,7 @@ class WbcPolicyNode(Node):
         self.cfg = load_config(self.config_path)
         self.topics = section(self.cfg, "topics")
         self.go2_cfg = section(self.cfg, "go2")
-        self.piper_cfg = section(self.cfg, "piper")
+        self.piperx_cfg = section(self.cfg, "piperx")
         self.policy_cfg = section(self.cfg, "policy")
         self.safety = section(self.cfg, "safety")
 
@@ -54,7 +54,7 @@ class WbcPolicyNode(Node):
         self.command_limits = self.policy_cfg["command_limits"]
         self.ramp_seconds = float(self.safety.get("ramp_seconds", 2.0))
         self.lowstate_timeout = float(self.safety.get("lowstate_timeout", 0.10))
-        self.piper_timeout = float(self.safety.get("piper_timeout", 0.10))
+        self.piperx_timeout = float(self.safety.get("piperx_timeout", 0.10))
         self.command_timeout = float(self.safety.get("command_timeout", 0.30))
 
         if self.default_q.shape != (18,) or self.action_scale.shape != (18,):
@@ -76,11 +76,11 @@ class WbcPolicyNode(Node):
         self.low_dq = np.zeros(12, dtype=np.float64)
         self.quat_wxyz = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
         self.base_ang_vel = np.zeros(3, dtype=np.float64)
-        self.piper_q: np.ndarray | None = None
-        self.piper_dq: np.ndarray | None = None
+        self.piperx_q: np.ndarray | None = None
+        self.piperx_dq: np.ndarray | None = None
         self.command: WbcCommand | None = None
         self.lowstate_stamp = 0.0
-        self.piper_stamp = 0.0
+        self.piperx_stamp = 0.0
         self.command_stamp = 0.0
         self.enable_requested = False
         self.armed = False
@@ -110,8 +110,8 @@ class WbcPolicyNode(Node):
         )
         self.create_subscription(
             JointState,
-            self.topics["piper_joint_states"],
-            self.piper_state_callback,
+            self.topics["piperx_joint_states"],
+            self.piperx_state_callback,
             qos_state,
         )
         self.create_subscription(
@@ -143,7 +143,7 @@ class WbcPolicyNode(Node):
         self.low_q[:] = [float(msg.motor_state[i].q) for i in range(12)]
         self.low_dq[:] = [float(msg.motor_state[i].dq) for i in range(12)]
 
-    def piper_state_callback(self, msg: JointState) -> None:
+    def piperx_state_callback(self, msg: JointState) -> None:
         q = map_named_values(list(msg.name), list(msg.position), ARM_JOINT_ORDER)
         if q is None:
             return
@@ -153,9 +153,9 @@ class WbcPolicyNode(Node):
             dq = np.zeros(6, dtype=np.float64)
         if dq is None:
             dq = np.zeros(6, dtype=np.float64)
-        self.piper_q = q
-        self.piper_dq = dq
-        self.piper_stamp = time.monotonic()
+        self.piperx_q = q
+        self.piperx_dq = dq
+        self.piperx_stamp = time.monotonic()
 
     def command_callback(self, msg: WbcCommand) -> None:
         self.command = msg
@@ -169,7 +169,7 @@ class WbcPolicyNode(Node):
         now = time.monotonic()
         return (
             now - self.lowstate_stamp if self.lowstate_stamp else 1.0e9,
-            now - self.piper_stamp if self.piper_stamp else 1.0e9,
+            now - self.piperx_stamp if self.piperx_stamp else 1.0e9,
             now - self.command_stamp if self.command_stamp else 1.0e9,
         )
 
@@ -197,8 +197,8 @@ class WbcPolicyNode(Node):
         self.last_action[:] = 0.0
 
     def _make_observation(self, velocity: np.ndarray, pose: np.ndarray) -> np.ndarray:
-        joint_q = np.concatenate([self.low_q, self.piper_q])
-        joint_dq = np.concatenate([self.low_dq, self.piper_dq])
+        joint_q = np.concatenate([self.low_q, self.piperx_q])
+        joint_dq = np.concatenate([self.low_dq, self.piperx_dq])
         self.history.append(
             {
                 "base_ang_vel": self.base_ang_vel * self.base_ang_vel_scale,
@@ -213,11 +213,11 @@ class WbcPolicyNode(Node):
         return np.clip(self.history.flatten(), -100.0, 100.0).astype(np.float32)
 
     def tick(self) -> None:
-        low_age, piper_age, command_age = self._ages()
+        low_age, piperx_age, command_age = self._ages()
         low_ok = low_age < self.lowstate_timeout
-        piper_ok = piper_age < self.piper_timeout
+        piperx_ok = piperx_age < self.piperx_timeout
         command_ok = command_age < self.command_timeout
-        sensors_ok = low_ok and piper_ok
+        sensors_ok = low_ok and piperx_ok
 
         if not command_ok:
             self._disarm("teleop command timeout")
@@ -270,16 +270,16 @@ class WbcPolicyNode(Node):
         armed_msg = Bool()
         armed_msg.data = bool(self.armed)
         self.armed_pub.publish(armed_msg)
-        self._publish_status(low_age, piper_age, command_age, low_ok, piper_ok, command_ok)
+        self._publish_status(low_age, piperx_age, command_age, low_ok, piperx_ok, command_ok)
         self.tick_count += 1
 
     def _publish_status(
         self,
         low_age: float,
-        piper_age: float,
+        piperx_age: float,
         command_age: float,
         low_ok: bool,
-        piper_ok: bool,
+        piperx_ok: bool,
         command_ok: bool,
     ) -> None:
         now = self.get_clock().now().nanoseconds * 1.0e-9
@@ -297,11 +297,11 @@ class WbcPolicyNode(Node):
         status.state = self.state
         status.fault = self.fault
         status.lowstate_ok = low_ok
-        status.piper_ok = piper_ok
+        status.piperx_ok = piperx_ok
         status.command_ok = command_ok
         status.policy_ok = self.armed
         status.lowstate_age = float(min(low_age, 1.0e6))
-        status.piper_age = float(min(piper_age, 1.0e6))
+        status.piperx_age = float(min(piperx_age, 1.0e6))
         status.command_age = float(min(command_age, 1.0e6))
         status.loop_hz = float(self.loop_hz)
         status.message = f"armed={self.armed} enable_requested={self.enable_requested}"

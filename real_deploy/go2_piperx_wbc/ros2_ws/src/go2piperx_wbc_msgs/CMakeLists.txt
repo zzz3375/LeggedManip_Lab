@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.8)
-project(go2piper_wbc_msgs)
+project(go2piperx_wbc_msgs)
 
 find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)

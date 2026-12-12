@@ -1,8 +1,8 @@
-# Go2-Piper WBC 真机上机测试文档
+# Go2 + PiPER-X WBC 真机上机测试文档
 
 交付对象：机载开发板上的硬件 agent。
 
-目标：在不修改策略推理逻辑的前提下，完成 Go2 低层状态/控制、Piper CAN 控制、WBC 策略闭环、Shift 键盘遥操作和失联安全停机验证。
+目标：在不修改策略推理逻辑的前提下，完成 Go2 低层状态/控制、PiPER-X CAN 控制、WBC 策略闭环、Shift 键盘遥操作和失联安全停机验证。
 
 > 安全红线
 >
@@ -15,13 +15,13 @@
 ## 0. 交付物
 
 ```text
-real_deploy/go2_piper_wbc/
+real_deploy/go2_piperx_wbc/
 ├── Dockerfile
 ├── Makefile
 ├── config/robot.yaml
 ├── scripts/build.sh
 ├── scripts/run.sh
-├── scripts/setup_can_piper.sh
+├── scripts/setup_can_piperx.sh
 ├── ros2_ws/src/
 └── docs/ON_HARDWARE_TEST_CN.md
 ```
@@ -29,7 +29,7 @@ real_deploy/go2_piper_wbc/
 策略文件：
 
 ```text
-mujoco/deploy/policy/go2_piper/wbc/policy.onnx
+mujoco/deploy/policy/go2_piper_x/wbc/policy.onnx
 ```
 
 当前策略契约：
@@ -47,12 +47,23 @@ action_clip: 10.0
 先执行宿主机探测：
 
 ```bash
-real_deploy/go2_piper_wbc/scripts/doctor_host.sh
+real_deploy/go2_piperx_wbc/scripts/doctor_host.sh
 ```
 
 该脚本只读，不会修改网络或 CAN。
 
 ### 1.1 Go2
+
+Official low-level source used by this deployment:
+
+- `example/src/src/low_level_ctrl.cpp`
+- `example/src/src/common/motor_crc.cpp`
+- `example/src/include/common/motor_crc.h`
+
+They are vendored verbatim from Unitree `unitree_ros2` commit
+`668d1ec5a05d1c38d3306bdca7d59f2ba3581a88`. `go2_lowlevel_adapter` compiles the
+official CRC implementation and publishes the official `unitree_go/LowCmd` on
+`/lowcmd`; it does not implement a private low-level wire protocol.
 
 确认：
 
@@ -72,7 +83,7 @@ ros2 topic echo --once /lowstate
 
 `/lowstate` 应包含 12 个有效腿部电机和 IMU。实际 topic 可能是 `lowstate`、`lf/lowstate` 或 `hf/lowstate`，以现场 `ros2 topic list` 为准并修改 `config/robot.yaml`。
 
-### 1.2 Piper CAN
+### 1.2 PiPER-X CAN
 
 先确认 USB-CAN 对应的宿主机接口：
 
@@ -80,29 +91,29 @@ ros2 topic echo --once /lowstate
 ip -details link show
 ```
 
-将接口固定命名为 `can_piper`，波特率必须为 `1000000`：
+将接口固定命名为 `can_piperx`，波特率必须为 `1000000`：
 
 ```bash
-sudo real_deploy/go2_piper_wbc/scripts/setup_can_piper.sh can0 can_piper
-ip -details link show can_piper
+sudo real_deploy/go2_piperx_wbc/scripts/setup_can_piperx.sh can0 can_piperx
+ip -details link show can_piperx
 ```
 
-如果不能确定哪个 `canX` 对应 Piper，逐个插拔 USB-CAN 并记录接口。多台 Piper 时必须使用 USB 端口/序列号 udev 规则，不能依赖枚举顺序。
+如果不能确定哪个 `canX` 对应 PiPER-X，逐个插拔 USB-CAN 并记录接口。多台 PiPER-X 时必须使用 USB 端口/序列号 udev 规则，不能依赖枚举顺序。
 
 检查：
 
 ```bash
-candump can_piper
+candump can_piperx
 ```
 
-应能看到 Piper 的 CAN 反馈帧。
+应能看到 PiPER-X 的 CAN 反馈帧。
 
 ## 2. 构建 Docker
 
 在仓库根目录执行：
 
 ```bash
-cd real_deploy/go2_piper_wbc
+cd real_deploy/go2_piperx_wbc
 make build
 ```
 
@@ -110,8 +121,8 @@ make build
 
 ```bash
 docker build \
-  -f real_deploy/go2_piper_wbc/Dockerfile \
-  -t go2piper-wbc:humble \
+  -f real_deploy/go2_piperx_wbc/Dockerfile \
+  -t go2piperx-wbc:humble \
   .
 ```
 
@@ -119,18 +130,18 @@ docker build \
 
 1. 安装 ROS 2 Humble；
 2. 构建 Unitree ROS 2 消息包；
-3. 构建 Piper ROS 2 humble 驱动；
+3. 构建官方 AgileX `piper` ROS 2 humble 驱动（用于 PiPER-X）；
 4. 构建自定义 WBC 消息、Go2 桥和策略节点；
-5. 将 `policy.onnx` 放入 `/opt/go2piper/policy.onnx`。
+5. 将 `policy.onnx` 放入 `/opt/go2piperx/policy.onnx`。
 
 构建完成后检查：
 
 ```bash
-docker run --rm --entrypoint /bin/bash go2piper-wbc:humble -lc '
+docker run --rm --entrypoint /bin/bash go2piperx-wbc:humble -lc '
   source /opt/ros/humble/setup.bash
-  source /opt/go2piper_ws/install/setup.bash
-  ros2 pkg list | grep -E "unitree|piper|go2piper"
-  ls -lh /opt/go2piper/policy.onnx
+  source /opt/go2piperx_ws/install/setup.bash
+  ros2 pkg list | grep -E "unitree|piper|go2piperx"
+  ls -lh /opt/go2piperx/policy.onnx
 '
 ```
 
@@ -141,13 +152,13 @@ docker run --rm --entrypoint /bin/bash go2piper-wbc:humble -lc '
 ### 终端 A
 
 ```bash
-cd real_deploy/go2_piper_wbc
+cd real_deploy/go2_piperx_wbc
 ./scripts/run.sh fake
 ```
 
 预期：
 
-- `fake_robot` 发布 `/lowstate` 和 `/piper/joint_states_single`；
+- `fake_robot` 发布 `/lowstate` 和 `/piperx/joint_states_single`；
 - `wbc_policy` 加载 ONNX；
 - `/wbc/status` 的 `loop_hz` 接近 50；
 - `/go2/status` 在 policy 模式下持续发布 `POLICY`。
@@ -157,7 +168,7 @@ cd real_deploy/go2_piper_wbc
 必须在本机图形/X11 会话中运行：
 
 ```bash
-cd real_deploy/go2_piper_wbc
+cd real_deploy/go2_piperx_wbc
 ./scripts/run.sh teleop
 ```
 
@@ -189,33 +200,33 @@ ros2 topic hz /lowcmd
 
 ## 4. 真机只读模式
 
-将机器人放在安全支撑状态。先只读 Go2 和 Piper，不发布低层控制：
+将机器人放在安全支撑状态。先只读 Go2 和 PiPER-X，不发布低层控制：
 
 ```bash
-cd real_deploy/go2_piper_wbc
-START_PIPER=true START_POLICY=false ./scripts/run.sh readonly
+cd real_deploy/go2_piperx_wbc
+START_PIPERX=true START_POLICY=false ./scripts/run.sh readonly
 ```
 
 预期：
 
 - `/go2/status` 为 `READONLY`；
 - 不发布 `/lowcmd`；
-- Piper 驱动能读取 `/piper/joint_states_single`；
-- `/piper/arm_status` 无驱动/通信错误。
+- PiPER-X 驱动能读取 `/piperx/joint_states_single`；
+- `/piperx/arm_status` 无驱动/通信错误。
 
 在另一个终端检查：
 
 ```bash
 ros2 topic echo --once /lowstate
-ros2 topic echo --once /piper/joint_states_single
+ros2 topic echo --once /piperx/joint_states_single
 ros2 topic hz /lowstate
-ros2 topic hz /piper/joint_states_single
+ros2 topic hz /piperx/joint_states_single
 ```
 
-如果 Piper 驱动未启动，可先只测 Go2：
+如果 PiPER-X 驱动未启动，可先只测 Go2：
 
 ```bash
-START_PIPER=false START_POLICY=false ./scripts/run.sh readonly
+START_PIPERX=false START_POLICY=false ./scripts/run.sh readonly
 ```
 
 ## 5. 自动预检
@@ -223,17 +234,17 @@ START_PIPER=false START_POLICY=false ./scripts/run.sh readonly
 保持只读 ROS 图运行，然后执行：
 
 ```bash
-cd real_deploy/go2_piper_wbc
-REQUIRE_PIPER=true ./scripts/run.sh preflight
+cd real_deploy/go2_piperx_wbc
+REQUIRE_PIPERX=true ./scripts/run.sh preflight
 ```
 
 预期输出类似：
 
 ```text
-policy_model : PASS /opt/go2piper/policy.onnx
+policy_model : PASS /opt/go2piperx/policy.onnx
 lowstate     : PASS
-piper_state  : PASS
-can_interface: PASS can_piper
+piperx_state  : PASS
+can_interface: PASS can_piperx
 RESULT       : PASS
 ```
 
@@ -244,8 +255,8 @@ RESULT       : PASS
 前提：四足已离地或机器人被可靠支架保护。
 
 ```bash
-cd real_deploy/go2_piper_wbc
-START_PIPER=true START_POLICY=false ./scripts/run.sh damping
+cd real_deploy/go2_piperx_wbc
+START_PIPERX=true START_POLICY=false ./scripts/run.sh damping
 ```
 
 此时 Go2 bridge 发布 `kp=0, kd=2.0` 的阻尼命令。
@@ -273,14 +284,14 @@ ros2 topic hz /lowcmd
 终端 A：
 
 ```bash
-cd real_deploy/go2_piper_wbc
-START_PIPER=true START_POLICY=true ./scripts/run.sh policy
+cd real_deploy/go2_piperx_wbc
+START_PIPERX=true START_POLICY=true ./scripts/run.sh policy
 ```
 
 终端 B（遥控 PC）：
 
 ```bash
-cd real_deploy/go2_piper_wbc
+cd real_deploy/go2_piperx_wbc
 ROS_DOMAIN_ID=0 DDS_INTERFACE=<与机器人通信的网卡> ./scripts/run.sh teleop
 ```
 
@@ -297,7 +308,7 @@ ROS_DOMAIN_ID=0 DDS_INTERFACE=<与机器人通信的网卡> ./scripts/run.sh tel
 重点检查：
 
 - FR/FL/RR/RL 四条腿的目标方向与真实关节方向一致；
-- Piper joint1..6 的目标方向与真实关节方向一致；
+- PiPER-X joint1..6 的目标方向与真实关节方向一致；
 - 机械臂不会撞击支架或自身；
 - IMU 四元数和重力投影方向正确；
 - `loop_hz` 接近 50；
@@ -305,7 +316,7 @@ ROS_DOMAIN_ID=0 DDS_INTERFACE=<与机器人通信的网卡> ./scripts/run.sh tel
 
 若某关节方向相反，不要通过策略硬改；应在 `config/robot.yaml` 或真实电机映射层增加明确的符号校准，并重新完成悬挂测试。
 
-Piper 说明：官方 ROS 2 驱动使用 `joint_ctrl_single`，其位置/速度控制与 Isaac Lab 中训练时的统一 PD 模型不完全等价。第一轮只做小幅动作。如果机械臂跟踪明显滞后或抖动，需要与硬件 agent 评估是否改用 `piper_sdk` 的 MIT 控制并重新标定 Kp/Kd；不要仅靠增大策略输出解决。
+PiPER-X 说明：官方 ROS 2 驱动使用 `joint_ctrl_single`，其位置/速度控制与 Isaac Lab 中训练时的统一 PD 模型不完全等价。第一轮只做小幅动作。如果机械臂跟踪明显滞后或抖动，需要与硬件 agent 评估是否改用 `piper_sdk` 的 MIT 控制并重新标定 Kp/Kd；不要仅靠增大策略输出解决。
 
 ## 8. 落地测试
 
@@ -351,7 +362,7 @@ ROS_DOMAIN_ID=0 DDS_INTERFACE=enp3s0 ./scripts/run.sh teleop
 - 松开 Shift；
 - `Ctrl+C` 关闭 teleop；
 - `Ctrl+C` 关闭机器人容器；
-- 确认 Piper 已失能/保持安全；
+- 确认 PiPER-X 已失能/保持安全；
 - 使用 Unitree 遥控器接管。
 
 软件急停：
@@ -366,8 +377,8 @@ Shift+Backspace
 
 - [ ] `make build` 成功；
 - [ ] fake 模式策略 50 Hz；
-- [ ] `/lowstate` 和 `/piper/joint_states_single` 有数据；
-- [ ] Piper CAN `can_piper` 存在且 1 Mbps；
+- [ ] `/lowstate` 和 `/piperx/joint_states_single` 有数据；
+- [ ] PiPER-X CAN `can_piperx` 存在且 1 Mbps；
 - [ ] preflight 全部 PASS；
 - [ ] readonly 模式不发布 `/lowcmd`；
 - [ ] damping 模式 LowCmd 200 Hz；
@@ -381,16 +392,16 @@ Shift+Backspace
 ## 12. 建议保存的现场数据
 
 ```bash
-ros2 bag record -o go2piper_test_$(date +%Y%m%d_%H%M%S) \
+ros2 bag record -o go2piperx_test_$(date +%Y%m%d_%H%M%S) \
   /lowstate /lowcmd /wbc/command /wbc/status /go2/status \
-  /wbc/target_legs /wbc/target_arm /piper/joint_states_single \
-  /piper/joint_ctrl_single /piper/arm_status
+  /wbc/target_legs /wbc/target_arm /piperx/joint_states_single \
+  /piperx/joint_ctrl_single /piperx/arm_status
 ```
 
 同时保存：
 
 - `config/robot.yaml`；
-- `docker image inspect go2piper-wbc:humble`；
+- `docker image inspect go2piperx-wbc:humble`；
 - `policy_manifest.yaml`；
 - 当次所有异常现象和急停时间点。
 
@@ -405,20 +416,20 @@ ros2 bag record -o go2piper_test_$(date +%Y%m%d_%H%M%S) \
 - 检查容器是否使用 `--network host`；
 - 不要同时混用 Foxy/Humble 和不同 CycloneDDS 版本。
 
-### Piper 没有关节反馈
+### PiPER-X 没有关节反馈
 
-- `ip -details link show can_piper`；
+- `ip -details link show can_piperx`；
 - 确认 1 Mbps；
-- `candump can_piper`；
+- `candump can_piperx`；
 - 检查 USB-CAN 枚举顺序；
-- 检查 `piper_sdk` 和 Piper 固件版本；
+- 检查 `piper_sdk` 和 PiPER-X 固件版本；
 - 检查 `gripper_exist` 设置。
 
 ### 策略不 arm
 
 - 必须按住 Shift；
 - `/wbc/command` 的 `deadman=true`、`enable=true`；
-- `/lowstate`、Piper 状态均不能超时；
+- `/lowstate`、PiPER-X 状态均不能超时；
 - 查看 `/wbc/status` 的 `fault`；
 - 确认 teleop 和机器人容器使用相同 `ROS_DOMAIN_ID`。
 

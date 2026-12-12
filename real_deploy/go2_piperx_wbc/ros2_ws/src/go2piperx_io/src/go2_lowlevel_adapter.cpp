@@ -13,15 +13,18 @@
 #include <unordered_map>
 #include <vector>
 
-#include "go2piper_io/motor_crc.hpp"
-#include "go2piper_wbc_msgs/msg/wbc_status.hpp"
+// LowCmd layout and CRC are vendored verbatim from Unitree's official ROS 2
+// low-level example:
+// https://github.com/unitreerobotics/unitree_ros2/tree/668d1ec5a05d1c38d3306bdca7d59f2ba3581a88/example/src
+#include "common/motor_crc.h"
+#include "go2piperx_wbc_msgs/msg/wbc_status.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "std_msgs/msg/bool.hpp"
 #include "unitree_go/msg/low_cmd.hpp"
 #include "unitree_go/msg/low_state.hpp"
 
-namespace go2piper_io {
+namespace go2piperx_io {
 namespace {
 
 using SteadyClock = std::chrono::steady_clock;
@@ -42,9 +45,9 @@ std::string lower(std::string value) {
 
 }  // namespace
 
-class Go2Bridge : public rclcpp::Node {
+class Go2LowLevelAdapter : public rclcpp::Node {
  public:
-  Go2Bridge() : Node("go2_bridge") {
+  Go2LowLevelAdapter() : Node("go2_lowlevel_adapter") {
     output_mode_ = lower(this->declare_parameter<std::string>("output_mode", "readonly"));
     if (output_mode_ != "readonly" && output_mode_ != "damping" && output_mode_ != "policy") {
       throw std::invalid_argument("output_mode must be readonly, damping, or policy");
@@ -87,7 +90,7 @@ class Go2Bridge : public rclcpp::Node {
 
     lowcmd_pub_ = this->create_publisher<unitree_go::msg::LowCmd>(
         lowcmd_topic_, rclcpp::QoS(rclcpp::KeepLast(10)).reliable());
-    status_pub_ = this->create_publisher<go2piper_wbc_msgs::msg::WbcStatus>(
+    status_pub_ = this->create_publisher<go2piperx_wbc_msgs::msg::WbcStatus>(
         status_topic_, rclcpp::QoS(rclcpp::KeepLast(10)).reliable());
 
     lowstate_sub_ = this->create_subscription<unitree_go::msg::LowState>(
@@ -194,12 +197,12 @@ class Go2Bridge : public rclcpp::Node {
     unitree_go::msg::LowCmd cmd{};
     cmd.head[0] = 0xFE;
     cmd.head[1] = 0xEF;
-    cmd.level_flag = 0xFF;
+    cmd.level_flag = LOWLEVEL;
     cmd.gpio = 0;
     for (std::size_t i = 0; i < 20; ++i) {
       cmd.motor_cmd[i].mode = 0x01;
-      cmd.motor_cmd[i].q = kPosStopF;
-      cmd.motor_cmd[i].dq = kVelStopF;
+      cmd.motor_cmd[i].q = PosStopF;
+      cmd.motor_cmd[i].dq = VelStopF;
       cmd.motor_cmd[i].kp = 0.0F;
       cmd.motor_cmd[i].kd = 0.0F;
       cmd.motor_cmd[i].tau = 0.0F;
@@ -229,7 +232,7 @@ class Go2Bridge : public rclcpp::Node {
     if (use_policy) {
       have_last_q_ = true;
     }
-    update_crc(cmd);
+    get_crc(cmd);
     return cmd;
   }
 
@@ -251,17 +254,17 @@ class Go2Bridge : public rclcpp::Node {
     last_status_wall_ = now;
     last_lowcmd_count_ = lowcmd_count_;
 
-    go2piper_wbc_msgs::msg::WbcStatus status;
+    go2piperx_wbc_msgs::msg::WbcStatus status;
     status.header.stamp = this->now();
-    status.source = "go2_bridge";
+    status.source = "go2_lowlevel_adapter";
     status.state = state_;
     status.fault = fault_;
     status.lowstate_ok = lowstate_received_ && seconds_since(lowstate_stamp_) < lowstate_timeout_;
-    status.piper_ok = false;
+    status.piperx_ok = false;
     status.command_ok = target_received_ && seconds_since(target_stamp_) < lcm_target_timeout_;
     status.policy_ok = state_ == "POLICY";
     status.lowstate_age = static_cast<float>(seconds_since(lowstate_stamp_));
-    status.piper_age = 0.0F;
+    status.piperx_age = 0.0F;
     status.command_age = static_cast<float>(seconds_since(target_stamp_));
     status.loop_hz = static_cast<float>(loop_hz_);
     status.message = output_mode_;
@@ -306,7 +309,7 @@ class Go2Bridge : public rclcpp::Node {
   std::uint64_t last_lowcmd_count_{0};
 
   rclcpp::Publisher<unitree_go::msg::LowCmd>::SharedPtr lowcmd_pub_;
-  rclcpp::Publisher<go2piper_wbc_msgs::msg::WbcStatus>::SharedPtr status_pub_;
+  rclcpp::Publisher<go2piperx_wbc_msgs::msg::WbcStatus>::SharedPtr status_pub_;
   rclcpp::Subscription<unitree_go::msg::LowState>::SharedPtr lowstate_sub_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr target_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr armed_sub_;
@@ -314,11 +317,11 @@ class Go2Bridge : public rclcpp::Node {
   rclcpp::TimerBase::SharedPtr status_timer_;
 };
 
-}  // namespace go2piper_io
+}  // namespace go2piperx_io
 
 int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
-  auto node = std::make_shared<go2piper_io::Go2Bridge>();
+  auto node = std::make_shared<go2piperx_io::Go2LowLevelAdapter>();
   rclcpp::spin(node);
   node->shutdown_safe();
   rclcpp::shutdown();

@@ -13,11 +13,11 @@ from .config import load_config, section
 from .core import ARM_JOINT_ORDER, LEG_JOINT_ORDER
 
 
-class FakeGo2Piper(Node):
+class FakeGo2PiperX(Node):
     """Minimal kinematic fake used to validate the ROS graph before hardware."""
 
     def __init__(self) -> None:
-        super().__init__("fake_go2piper")
+        super().__init__("fake_go2piperx")
         config_path = self.declare_parameter("config_file", "").value
         self.cfg = load_config(config_path)
         self.topics = section(self.cfg, "topics")
@@ -43,7 +43,7 @@ class FakeGo2Piper(Node):
         )
         self.lowstate_pub = self.create_publisher(LowState, self.topics["lowstate"], qos_state)
         self.arm_state_pub = self.create_publisher(
-            JointState, self.topics["piper_joint_states"], qos_state
+            JointState, self.topics["piperx_joint_states"], qos_state
         )
         self.create_subscription(LowCmd, self.topics["lowcmd"], self.lowcmd_callback, qos_cmd)
         self.create_subscription(
@@ -96,7 +96,7 @@ class FakeGo2Piper(Node):
 
 def main(args=None) -> None:
     rclpy.init(args=args)
-    node = FakeGo2Piper()
+    node = FakeGo2PiperX()
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:

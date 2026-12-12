@@ -22,10 +22,12 @@ import torch
 import isaaclab.utils.math as math_utils
 
 from isaaclab.assets import Articulation, RigidObject
-from isaaclab.managers import SceneEntityCfg
+from isaaclab.managers import ManagerTermBase, RewardTermCfg, SceneEntityCfg
 from isaaclab.sensors import ContactSensor
 from isaaclab.utils.math import (
+    axis_angle_from_quat,
     combine_frame_transforms,
+    quat_conjugate,
     quat_error_magnitude,
     quat_mul,
     quat_apply_inverse,
@@ -38,6 +40,18 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 # Task rewards — end-effector pose tracking
 # ---------------------------------------------------------------------------
+
+
+def _current_tolerance(env: ManagerBasedRLEnv, fallback: float) -> float:
+    """Resolve the end-effector tolerance shared by the reward and termination terms.
+
+    ``env.ee_pose_tolerance`` is the single source of truth: the tolerance-based termination
+    initialises it and the ``ee_pose_tolerance_levels`` curriculum tightens it at runtime. Reading it
+    through one helper (instead of an implicit ``getattr`` in every term) keeps the reward and the
+    termination from drifting apart, which would make the policy optimise a different quantity than
+    the one it is judged on.
+    """
+    return float(getattr(env, "ee_pose_tolerance", fallback))
 
 
 def position_command_b_error_exp(
@@ -63,24 +77,28 @@ def position_command_b_error_exp(
     return torch.exp(-torch.sum(torch.square(ee_pos_err) / (std**2), dim=1))
 
 
-def position_command_error_exp(
+def end_effector_position_error(
     env: ManagerBasedRLEnv,
     command_name: str,
-    std: float,
     asset_cfg: SceneEntityCfg,
     link0_name: str = "link0",
     ground_relative_z: bool = False,
     ground_body_name: str = ".*_foot",
 ) -> torch.Tensor:
-    """Reward end-effector position tracking in a mixed coordinate frame.
+    """End-effector position error relative to the pose command, in the mixed WBC frame.
 
-    XY error is computed in the link0 frame. The Z error is normally computed in the world frame
-    (legacy behaviour), which only makes sense on flat ground: on rough terrain a world-frame height
-    target is below the local surface for most of the workspace, i.e. unreachable, and the policy
-    cannot do anything about it. With ``ground_relative_z=True`` the z command is interpreted as the
-    height **above the local ground** (mean world z of ``ground_body_name``, by default the feet,
-    matching :class:`UniformPoseWBCCommand` with the same flag), so the error is measured between
-    the end effector and that terrain-relative height.
+    XY is expressed in the ``link0`` frame; Z is either an absolute world height (legacy) or a
+    height **above the local ground** (mean world z of ``ground_body_name``, by default the feet),
+    matching :class:`UniformPoseWBCCommand` with the same flag.
+
+    This is the single definition of "how far is the end effector from its target" that both the
+    tracking reward (:func:`position_command_error_exp`) and the tolerance-based termination
+    (``mdp.EndEffectorPoseTrackingOutOfTolerance``) use. Sharing it is what makes those two
+    consistent: a penalty/termination that measured the error differently from the reward would
+    silently contradict the objective the policy is optimising.
+
+    Returns:
+        The signed error vector of shape ``(num_envs, 3)`` in metres.
     """
     asset: RigidObject = env.scene[asset_cfg.name]
     ee_id = asset_cfg.body_ids[0]
@@ -104,10 +122,80 @@ def position_command_error_exp(
         pos_error_z = (ee_pos_w[:, 2] - ground_z).unsqueeze(1) - command[:, 2:3]
     else:
         pos_error_z = (ee_pos_w[:, 2] - command[:, 2]).unsqueeze(1)
-    pos_error = torch.cat([pos_error_xy, pos_error_z], dim=-1)
+    return torch.cat([pos_error_xy, pos_error_z], dim=-1)
 
+
+def position_command_error_exp(
+    env: ManagerBasedRLEnv,
+    command_name: str,
+    std: float,
+    asset_cfg: SceneEntityCfg,
+    link0_name: str = "link0",
+    ground_relative_z: bool = False,
+    ground_body_name: str = ".*_foot",
+) -> torch.Tensor:
+    """Reward end-effector position tracking in a mixed coordinate frame.
+
+    Uses :func:`end_effector_position_error` for the error, so the reward and the tolerance-based
+    termination always agree on what "tracking" means. See that function for the frame conventions.
+    """
+    pos_error = end_effector_position_error(
+        env,
+        command_name=command_name,
+        asset_cfg=asset_cfg,
+        link0_name=link0_name,
+        ground_relative_z=ground_relative_z,
+        ground_body_name=ground_body_name,
+    )
     error_sq = torch.sum(torch.square(pos_error), dim=1)
     return torch.exp(-error_sq / (std**2))
+
+
+def position_command_error_excess(
+    env: ManagerBasedRLEnv,
+    command_name: str,
+    tolerance: float,
+    asset_cfg: SceneEntityCfg,
+    link0_name: str = "link0",
+    ground_relative_z: bool = False,
+    ground_body_name: str = ".*_foot",
+    normalize_by_tolerance: bool = True,
+) -> torch.Tensor:
+    """Penalize the part of the end-effector position error that exceeds ``tolerance``.
+
+    A *deadband* penalty: as long as the end effector is within ``tolerance`` of the commanded
+    point the term is exactly zero, and beyond it the penalty grows linearly with the excess.
+    This is the complement of the exponential tracking kernel, which is flat and gradient-free
+    far from the target (``exp(-d^2/std^2)`` with ``std = 0.5 m`` is already ~0.13 at 0.5 m) and
+    could therefore be outweighed by the other penalties while the arm sat folded.
+
+    Args:
+        tolerance: Radius of the accepted band, in metres, expressed with the same metric as
+            :func:`end_effector_position_error` (mixed link0/world frame). When the environment
+            carries an ``ee_pose_tolerance`` attribute (set by
+            :class:`~.terminations.EndEffectorPoseTrackingOutOfTolerance` and updated by the
+            ``ee_pose_tolerance_levels`` curriculum) that value wins, so the deadband and the
+            termination can never disagree about where the accepted band is.
+        normalize_by_tolerance: If True, the excess is divided by ``tolerance``, so the term is
+            "how many tolerance radii away" the end effector is (dimensionless, 1.0 at
+            ``2 * tolerance``). This makes the weight interpretable independently of the
+            tolerance.
+    """
+    tolerance = _current_tolerance(env, tolerance)
+    pos_error = end_effector_position_error(
+        env,
+        command_name=command_name,
+        asset_cfg=asset_cfg,
+        link0_name=link0_name,
+        ground_relative_z=ground_relative_z,
+        ground_body_name=ground_body_name,
+    )
+    excess = (torch.norm(pos_error, dim=1) - tolerance).clamp(min=0.0)
+    if normalize_by_tolerance:
+        # guard the normalisation: a tolerance of 0 (debugging / a degenerate curriculum) would
+        # otherwise produce inf or nan rewards and poison the value estimate
+        excess = excess / max(tolerance, 1.0e-6)
+    return excess
 
 
 def orientation_command_error(
@@ -120,6 +208,230 @@ def orientation_command_error(
     des_quat_w = quat_mul(asset.data.root_quat_w, des_quat_b)
     curr_quat_w = asset.data.body_quat_w[:, asset_cfg.body_ids[0]]
     return quat_error_magnitude(curr_quat_w, des_quat_w)
+
+
+# ---------------------------------------------------------------------------
+# Task rewards — IK-direction alignment (end-effector pose, translation + rotation)
+# ---------------------------------------------------------------------------
+
+# The 6D pose error is split into a position part (metres) and a rotation part (radians). Adding the
+# two directly would let the rotation dominate by an order of magnitude, since a 0.1 m error and a
+# 0.1 rad error are not comparable. Each part is therefore divided by its own reference scale before
+# being combined, which turns the alignment signal into a dimensionless direction cosine in [-1, 1].
+DEFAULT_POSITION_SCALE = 0.10  # m
+DEFAULT_ROTATION_SCALE = 0.50  # rad
+
+
+def end_effector_pose_error(
+    env: ManagerBasedRLEnv,
+    command_name: str,
+    asset_cfg: SceneEntityCfg,
+    link0_name: str = "link0",
+    ground_relative_z: bool = False,
+    ground_body_name: str = ".*_foot",
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """End-effector pose error relative to the command, as (position error, rotation error vector).
+
+    The position part reuses :func:`end_effector_position_error`, so it is bit-identical to the
+    tracking reward and the tolerance termination. The rotation part is the shortest-arc axis-angle
+    vector that rotates the current end-effector orientation onto the commanded one, in the world
+    frame; its norm is the angle in radians (the same quantity
+    :func:`orientation_command_error` returns, only with the direction kept).
+
+    Implements the first-order inverse kinematics target. For a differential IK step
+    ``dq = J^+ e`` the resulting end-effector motion is ``J dq = e``, i.e. the pose error itself -- so
+    the direction a correct IK solution would move the end effector in is exactly the (scaled) pose
+    error. Using the error directly avoids having to invert the jacobian (and with it every
+    floating-base row/column layout question), while giving the same target direction.
+
+    Returns:
+        ``(position_error, rotation_error)`` each of shape ``(num_envs, 3)``; position in metres,
+        rotation as an axis-angle vector in radians (world frame).
+    """
+    asset: RigidObject = env.scene[asset_cfg.name]
+    command = env.command_manager.get_command(command_name)
+    link0_id = asset.find_bodies(link0_name)[0][0]
+    link0_quat_w = asset.data.body_quat_w[:, link0_id]
+    ee_id = asset_cfg.body_ids[0]
+
+    pos_error = end_effector_position_error(
+        env,
+        command_name=command_name,
+        asset_cfg=asset_cfg,
+        link0_name=link0_name,
+        ground_relative_z=ground_relative_z,
+        ground_body_name=ground_body_name,
+    )
+
+    # Rotation error, expressed in the link0 frame so it is directly comparable to the position error
+    # (which is also link0-relative for its xy part) and to a link0-frame velocity.
+    #
+    # The error must rotate the *current* orientation onto the *desired* one, i.e. its rotation matrix
+    # is R_des @ R_cur^T. Getting that order backwards produces the opposite direction (the reward then
+    # pays for moving away from the target), which is exactly the bug a correlation test caught.
+    des_quat_w = quat_mul(link0_quat_w, command[:, 3:7])
+    curr_quat_w = asset.data.body_quat_w[:, ee_id]
+    rot_error_w = axis_angle_from_quat(quat_mul(des_quat_w, quat_conjugate(curr_quat_w)))
+    # world -> link0: rotate the axis into the link0 frame
+    rot_error = quat_apply_inverse(link0_quat_w, rot_error_w)
+    return pos_error, rot_error
+
+
+class EndEffectorIKAlignment(ManagerTermBase):
+    """Reward moving the end effector along the IK direction towards the commanded pose.
+
+    The signal is the direction cosine between the pose error (the direction differential IK would move
+    the end effector in) and the motion actually realized over the last control step::
+
+        delta_p_gt = normalize([pos_error / position_scale, rot_error / rotation_scale])
+        delta_p    = normalize([d_pos     / position_scale, d_rot     / rotation_scale])
+        reward     = delta_p . delta_p_gt
+
+    Both increments are 6D (3 position + 3 rotation) and each part is divided by its own reference
+    scale. The scales do not cancel: they set the *relative* weight of translation and rotation, so a
+    0.1 m position error and a 0.5 rad rotation error count as equally urgent. Being a cosine, the
+    result is in ``[-1, 1]`` and independent of how far the end effector is from its target, which keeps
+    the weight meaningful at every distance. The magnitude of the motion is already shaped by the
+    position reward and the effort / action-rate penalties.
+
+    Why this is a class: ``delta_p`` is the *realized* displacement, so the term has to remember the
+    previous end-effector pose. Using the instantaneous velocity instead would be a different (and much
+    weaker) signal -- at the instant the reward is evaluated the velocity has not yet produced the
+    displacement it is being credited for -- and a correlation test against the next-step pose-error
+    change confirmed it anticorrelates as expected only with the true displacement. The cache is
+    cleared on episode reset, so an episode never compares poses across the reset boundary.
+
+    Why the magnitude is kept by default: normalising *both* vectors to a pure direction cosine makes the
+    term scale invariant, and a 30-iteration training run then showed a mean value of -0.0005 -- the
+    mechanism was correct (it anticorrelates with the pose-error increase) but its contribution to the
+    return was negligible, so the policy could not feel it. Paying ``delta_p . delta_p_gt`` in the
+    scale-normalised units keeps translation and rotation comparable (a 0.1 m error and a 0.5 rad error
+    weigh equally) while the value still grows with how far the arm actually moved towards the target,
+    which is the quantity worth rewarding. ``normalize=True`` recovers the pure cosine if a bounded
+    signal is wanted instead.
+
+    Why the error is the IK target: for a differential IK step ``dq = J^+ e`` the resulting motion is
+    ``J dq = e``, i.e. the pose error itself. So the direction a correct IK solution would move the end
+    effector in is exactly the (scaled) pose error, and no jacobian -- nor any floating-base row/column
+    layout assumption -- is needed.
+
+    Args:
+        position_scale: Reference position error (m), sets the translation weight.
+        rotation_scale: Reference rotation error (rad), sets the rotation weight.
+        normalize: If True, return the direction cosine in ``[-1, 1]`` (scale invariant). If False
+            (default), return the scale-normalised dot product, which keeps the magnitude of the
+            realised motion and therefore carries a usable reward signal.
+        min_error: Normalized-error threshold below which the target direction is numerical noise. The
+            error vector is dimensionless, so ``1e-3`` means "1 % of a reference scale from the target";
+            below that the term returns 0 rather than amplifying noise into a meaningless sign.
+
+    Returns:
+        The alignment, shape ``(num_envs,)``.
+    """
+
+    def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRLEnv):
+        super().__init__(cfg, env)
+        params = cfg.params
+        self._command_name: str = params["command_name"]
+        self._asset_cfg: SceneEntityCfg = params["asset_cfg"]
+        self._position_scale: float = params.get("position_scale", DEFAULT_POSITION_SCALE)
+        self._rotation_scale: float = params.get("rotation_scale", DEFAULT_ROTATION_SCALE)
+        self._link0_name: str = params.get("link0_name", "link0")
+        self._ground_relative_z: bool = params.get("ground_relative_z", False)
+        self._ground_body_name: str = params.get("ground_body_name", ".*_foot")
+        self._min_error: float = params.get("min_error", 1.0e-3)
+        self._normalize: bool = bool(params.get("normalize", False))
+
+        self._prev_pose: torch.Tensor | None = None  # (num_envs, 7) position + quaternion
+        # Whether the cached pose belongs to the current episode. Cleared on reset; an environment
+        # whose cache is invalid reports 0 for one step (so the increment never spans a reset) and
+        # becomes valid again on the next call.
+        self._prev_valid = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        # publish for inspection / correlation scripts
+        env.ee_ik_alignment_term = self
+
+    def reset(self, env_ids=None) -> None:
+        """Invalidate the cached pose for environments that were reset."""
+        if env_ids is None:
+            self._prev_valid[:] = False
+        else:
+            self._prev_valid[env_ids] = False
+
+    def __call__(
+        self,
+        env: ManagerBasedRLEnv,
+        command_name: str,
+        asset_cfg: SceneEntityCfg,
+        position_scale: float = DEFAULT_POSITION_SCALE,
+        rotation_scale: float = DEFAULT_ROTATION_SCALE,
+        link0_name: str = "link0",
+        ground_relative_z: bool = False,
+        ground_body_name: str = ".*_foot",
+        min_error: float = 1.0e-3,
+        normalize: bool = False,
+    ) -> torch.Tensor:
+        del command_name, asset_cfg, position_scale, rotation_scale
+        del link0_name, ground_relative_z, ground_body_name, min_error, normalize
+
+        asset: RigidObject = env.scene[self._asset_cfg.name]
+        ee_id = self._asset_cfg.body_ids[0]
+
+        pos_error, rot_error = end_effector_pose_error(
+            env,
+            command_name=self._command_name,
+            asset_cfg=self._asset_cfg,
+            link0_name=self._link0_name,
+            ground_relative_z=self._ground_relative_z,
+            ground_body_name=self._ground_body_name,
+        )
+        direction = torch.cat(
+            [pos_error / self._position_scale, rot_error / self._rotation_scale], dim=1
+        )
+
+        # current pose (world frame) and the realized increment since the previous step
+        curr_pos = asset.data.body_pos_w[:, ee_id]
+        curr_quat = asset.data.body_quat_w[:, ee_id]
+        curr_pose = torch.cat([curr_pos, curr_quat], dim=1)
+
+        if self._prev_pose is None:
+            self._prev_pose = curr_pose.clone()
+            self._prev_valid[:] = True
+            return torch.zeros(self.num_envs, device=self.device)
+
+        d_pos = curr_pos - self._prev_pose[:, :3]
+        # rotation increment: R_cur @ R_prev^T, in world, then into the link0 frame (same frame as the
+        # rotation error and the xy position error)
+        d_quat = quat_mul(curr_quat, quat_conjugate(self._prev_pose[:, 3:7]))
+        d_rot_w = axis_angle_from_quat(d_quat)
+        link0_quat_w = asset.data.body_quat_w[:, asset.find_bodies(self._link0_name)[0][0]]
+        d_rot = quat_apply_inverse(link0_quat_w, d_rot_w)
+
+        delta = torch.cat(
+            [d_pos / self._position_scale, d_rot / self._rotation_scale], dim=1
+        )
+
+        norm_delta = torch.linalg.norm(delta, dim=1)
+        norm_dir = torch.linalg.norm(direction, dim=1).clamp(min=1e-9)
+        dot = torch.sum(delta * direction, dim=1)
+        if self._normalize:
+            alignment = dot / (norm_delta.clamp(min=1e-9) * norm_dir)
+        else:
+            # scale-normalised dot product: keeps how far the arm actually moved towards the target,
+            # so the term carries a usable magnitude (see the class docstring)
+            alignment = dot
+
+        # undefined direction near the target; and an environment whose cache does not belong to the
+        # current episode makes no claim (its increment would span a reset)
+        alignment = torch.where(norm_delta < 1e-9, torch.zeros_like(alignment), alignment)
+        alignment = torch.where(norm_dir < self._min_error, torch.zeros_like(alignment), alignment)
+        alignment = torch.where(~self._prev_valid, torch.zeros_like(alignment), alignment)
+
+        # roll the cache forward; the pose is now a valid reference for the next step
+        self._prev_pose = curr_pose.clone()
+        self._prev_valid[:] = True
+
+        env.ee_ik_alignment = alignment
+        return alignment
 
 
 # ---------------------------------------------------------------------------

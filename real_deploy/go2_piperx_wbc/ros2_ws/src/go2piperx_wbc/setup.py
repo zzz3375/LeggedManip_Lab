@@ -2,7 +2,7 @@ from glob import glob
 
 from setuptools import find_packages, setup
 
-package_name = "go2piper_wbc"
+package_name = "go2piperx_wbc"
 
 setup(
     name=package_name,
@@ -17,15 +17,15 @@ setup(
     zip_safe=True,
     maintainer="LeggedManip Lab",
     maintainer_email="deploy@example.invalid",
-    description="Go2-Piper WBC policy, safety bridges and keyboard teleoperation.",
+    description="Go2 + PiPER-X WBC policy, safety bridges and keyboard teleoperation.",
     license="Apache-2.0",
     entry_points={
         "console_scripts": [
-            "wbc_policy = go2piper_wbc.policy_node:main",
-            "piper_bridge = go2piper_wbc.piper_bridge:main",
-            "go2piper_teleop = go2piper_wbc.teleop_keyboard:main",
-            "fake_robot = go2piper_wbc.fake_robot:main",
-            "preflight = go2piper_wbc.preflight:main",
+            "wbc_policy = go2piperx_wbc.policy_node:main",
+            "piperx_bridge = go2piperx_wbc.piperx_bridge:main",
+            "go2piperx_teleop = go2piperx_wbc.teleop_keyboard:main",
+            "fake_robot = go2piperx_wbc.fake_robot:main",
+            "preflight = go2piperx_wbc.preflight:main",
         ],
     },
 )

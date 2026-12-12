@@ -45,7 +45,7 @@
 每个平台支持以下 **2** 种训练模式：
 
 - **Flat** — 平坦地形上的移动操作
-- **WBC** — 全身控制，在[**混合坐标系**](docs/WBC_MIXED_FRAME_CN.md)下进行末端执行器位姿跟踪
+- **WBC** — 全身控制，在混合坐标系下进行末端执行器位姿跟踪
 
 Go2 + 松灵 PiPER-X 平台还额外支持地形训练：
 
@@ -286,7 +286,6 @@ python mujoco/deploy/deploy_mujoco/go2_piper/go2_piper.py config.yaml
 
 - [环境参数、项目结构与关键文件说明](docs/ENV_DETAILS_CN.md)
 - [Windows 环境配置指南（Isaac Sim 5.1.0 + GUI）](docs/WINDOWS_SETUP_CN.md)
-- [WBC 混合坐标系说明](docs/WBC_MIXED_FRAME_CN.md)
 
 
 ---

@@ -221,3 +221,98 @@ def pos_cmd_levels(
                         )
 
     return torch.tensor(ranges.pos_x[1], device=env.device)
+
+
+def ee_pose_tolerance_levels(
+    env,
+    env_ids: Sequence[int],
+    termination_term_name: str = "ee_pose_out_of_tolerance",
+    reward_term_name: str = "end_effector_position_tracking_exp",
+    min_tolerance: float = 0.15,
+    max_tolerance: float = 0.40,
+    delta_tolerance: float = 0.05,
+    interval_steps: int = 1000,
+    min_episodes: int = 8,
+) -> torch.Tensor:
+    """Tighten the end-effector tolerance of the tracking-failure termination as tracking improves.
+
+    The hard constraint (``mdp.EndEffectorPoseTrackingOutOfTolerance``) makes missing the target as
+    costly as falling, but a tight tolerance from the first iteration kills most episodes before the
+    policy has learned to stand, so the value estimate never bootstraps. This curriculum tightens the
+    tolerance by ``delta_tolerance`` whenever the tracking reward accumulated by the finishing episodes
+    is good, down to ``min_tolerance``.
+
+    Two details matter for this to behave, both learned from a from-scratch run:
+
+    * **The update must be rate limited.** The curriculum manager calls the term once per
+      ``_reset_idx``, i.e. on *every* step on which any environment terminates. Without a cooldown a
+      single reset step that happens to look good ratchets the tolerance down once, so with hundreds of
+      environments resetting every step the tolerance fell from 0.40 m to the floor within ~9 iterations
+      while the actual tracking error was still 0.33 m -- and the constraint then killed nearly every
+      episode. ``interval_steps`` (global environment steps, so independent of ``num_envs``) allows at
+      most one tightening per interval; 1000 steps ~= 42 iterations at ``num_steps_per_env = 24``.
+    * **The quality measure must be time weighted.** The rate is ``sum(reward) / sum(duration)`` over
+      the finishing episodes, not the mean of per-episode rates: a short episode that happened to end
+      while the arm was near its target would otherwise read as "excellent tracking" and (with no
+      cooldown) immediately tighten the constraint.
+
+    The tolerance is shared state: the termination term, the deadband penalty and the reward all read
+    ``env.ee_pose_tolerance`` every step, so updating that single attribute here keeps them in sync.
+    Its **initial** value comes from the task config (``ee_pose_tolerance``, which also initialises
+    the termination term); ``max_tolerance`` is only the upper clamp and the fallback used when the
+    environment does not expose the attribute.
+
+    Args:
+        termination_term_name: Name of the tolerance-based termination term. Used to fail loudly if the
+            task was configured without it (a silent no-op curriculum is worse than an error).
+        reward_term_name: Reward term whose accumulated value gates the update.
+        min_tolerance: Tightest tolerated position error (m). Keep it above what the task can actually
+            reach; for this platform the measured tracking error is ~11 cm median / ~18 cm p90, so a
+            floor of 0.15 m stays achievable.
+        max_tolerance: Upper clamp / fallback initial tolerated position error (m).
+        delta_tolerance: Amount removed from the tolerance per improvement event (m).
+        interval_steps: Minimum number of global environment steps between two tightenings.
+        min_episodes: Minimum number of finished episodes required to consider an update.
+
+    Returns:
+        The current tolerance (for logging under ``Curriculum/ee_pose_tolerance_levels``).
+    """
+    if termination_term_name not in env.termination_manager.active_terms:
+        raise ValueError(
+            f"Curriculum term 'ee_pose_tolerance_levels' needs the termination term "
+            f"'{termination_term_name}', but the active ones are "
+            f"{env.termination_manager.active_terms}."
+        )
+
+    # ``ee_pose_tolerance`` lives on the environment so every term reads the same number
+    tolerance = float(getattr(env, "ee_pose_tolerance", max_tolerance))
+    tolerance = min(max(tolerance, min_tolerance), max_tolerance)
+
+    # rate limit: at most one tightening per `interval_steps` global steps, so the schedule does not
+    # depend on how many environments happen to reset on a given step
+    last_update = getattr(env, "_ee_pose_tolerance_last_update_step", None)
+    now = int(env.common_step_counter)
+    if last_update is not None and (now - last_update) < interval_steps:
+        env.ee_pose_tolerance = tolerance
+        return torch.tensor(tolerance, device=env.device)
+
+    # `env_ids` are exactly the environments that just finished an episode. This term runs at the very
+    # start of `_reset_idx`, i.e. before the reward manager clears their episodic sums, so
+    # `_episode_sums` still holds the complete sums of the episodes that just ended.
+    if env_ids is not None and not isinstance(env_ids, slice):
+        episode_ids = env_ids
+        if episode_ids.numel() > 0:
+            reward_sums = env.reward_manager._episode_sums.get(reward_term_name)
+            if reward_sums is not None:
+                durations = env.episode_length_buf[episode_ids].float() * env.step_dt
+                valid = durations > 0
+                if valid.any() and int(valid.sum().item()) >= min_episodes:
+                    # time-weighted (aggregate) tracking rate over the finished episodes, in [0, weight]
+                    reward_rate = torch.sum(reward_sums[episode_ids][valid]) / torch.sum(durations[valid])
+                    reward_term_cfg = env.reward_manager.get_term_cfg(reward_term_name)
+                    if float(reward_rate) > reward_term_cfg.weight * 0.8:
+                        tolerance = max(min_tolerance, tolerance - delta_tolerance)
+                    env._ee_pose_tolerance_last_update_step = now
+
+    env.ee_pose_tolerance = tolerance
+    return torch.tensor(tolerance, device=env.device)

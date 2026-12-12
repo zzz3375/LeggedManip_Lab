@@ -1,6 +1,6 @@
 artifact: policy.onnx
-source: mujoco/deploy/policy/go2_piper/wbc/policy.onnx
-sha256: b4d0a187796157f77f0f79ee6e6748f52ec59c61db3fce2328e205201fb0dfd1
+source: mujoco/deploy/policy/go2_piper_x/wbc/policy.onnx
+sha256: null  # Set after exporting the PiPER-X policy.
 input_shape: [1, 210]
 output_shape: [1, 18]
 observation_history: 3

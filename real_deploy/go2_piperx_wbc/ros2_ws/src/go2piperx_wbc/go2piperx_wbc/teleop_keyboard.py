@@ -8,14 +8,14 @@ import rclpy
 from pynput import keyboard
 from rclpy.node import Node
 
-from go2piper_wbc_msgs.msg import WbcCommand
+from go2piperx_wbc_msgs.msg import WbcCommand
 
 from .config import load_config, section
 from .core import quat_from_rpy_deg
 
 
 HELP_TEXT = r"""
-Go2-Piper WBC teleop
+Go2 + PiPER-X WBC teleop
   Hold SHIFT to enable keyboard input (deadman).
   SHIFT+SPACE        arm / disarm policy
   SHIFT+W/S          forward / backward velocity
@@ -36,7 +36,7 @@ SHIFTED_DIGITS = {"!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6"}
 
 class KeyboardTeleop(Node):
     def __init__(self) -> None:
-        super().__init__("go2piper_teleop")
+        super().__init__("go2piperx_teleop")
         config_path = self.declare_parameter("config_file", "").value
         if not config_path:
             raise RuntimeError("config_file parameter is required")

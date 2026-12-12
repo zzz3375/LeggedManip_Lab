@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>go2piper_io</name>
+  <name>go2piperx_io</name>
   <version>0.1.0</version>
-  <description>Safety-gated Unitree Go2 low-level bridge.</description>
+  <description>Safety-gated adapter over the official Unitree ROS 2 Go2 low-level LowCmd interface.</description>
   <maintainer email="deploy@example.invalid">LeggedManip Lab</maintainer>
   <license>Apache-2.0</license>
 
@@ -12,7 +12,7 @@
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
   <depend>unitree_go</depend>
-  <depend>go2piper_wbc_msgs</depend>
+  <depend>go2piperx_wbc_msgs</depend>
 
   <export>
     <build_type>ament_cmake</build_type>

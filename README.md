@@ -46,7 +46,7 @@ Legged robots with manipulation arms present unique challenges — coordinating 
 Each platform supports the following **2** training modes:
 
 - **Flat** — Locomotion + manipulation on flat terrain
-- **WBC** — Whole-body control with end-effector pose tracking in [mixed frame](docs/WBC_MIXED_FRAME.md)
+- **WBC** — Whole-body control with end-effector pose tracking in a mixed frame
 
 The Go2 + AgileX PiPER-X platform additionally supports terrain training:
 
@@ -143,7 +143,7 @@ The same commands work for every registered platform by swapping the `--task` id
 
 ```bash
 # Whole-body control on rough terrain (end-effector pose + base velocity)
-python scripts/rsl_rl/train.py --task GO2-PIPER-X-WBC --num_envs 4096 --headless --max_iterations 8000
+python scripts/rsl_rl/train.py --task GO2-PIPER-X-WBC --num_envs 4096  --max_iterations 5000 --headless
 ```
 
 > **Go2 + PiPER-X task.** The platform registers a single task family, `GO2-PIPER-X-WBC` (+
@@ -184,6 +184,45 @@ velocity) trained on the procedural rough terrain, with the terrain curriculum.
 |---------|---------|--------------|-------------------|
 | `GO2-PIPER-X-WBC` | Stairs, boxes, random bumps and slopes | 4–18 cm | 10 |
 | `GO2-PIPER-X-WBC-Play` | Evaluation variant (50 envs, full command ranges, spawns anywhere) | — | — |
+
+**`GO2-PIPER-X-WBC` runs the current recipe**, which includes the arm-tracking fixes and the hard
+end-effector tracking constraint described below. The task id is what the training commands above use,
+so it always resolves to the best known configuration rather than keeping a historical one. The
+unmodified upstream recipe is still available as `wbc_env_cfg.py:Go2PiperXWBCEnvCfg` (and the
+`GO2-PIPER-X-WBC-V1-Play` evaluation id) for reproducing the old measurements.
+
+| Alias | What it is |
+|-------|-------------|
+| `GO2-PIPER-X-WBC-V2` / `-Play` | The recipe **without** the tracking constraint: arm-tracking fixes only (random arm reset, position-dominant reward, standing height above the feet, terrain-relative `z` command). Useful as a warm start. |
+| `GO2-PIPER-X-WBC-V3` / `-Play` | Identical to `GO2-PIPER-X-WBC`; kept so the variant names in the docs keep working. Logs to a separate run directory. |
+
+What the current recipe fixes, and why:
+
+- **Arm tracking.** The upstream recipe rewarded "survive" more than "reach": in run
+  `2026-12-12_13-54-13` (which is the *upstream* recipe — its hydra config records
+  `config_name: GO2-PIPER-X-WBC`, before this change) the end-effector position error grew from 0.55 m
+  to 0.86 m while the time-out termination rate rose to 0.83, and falling was the only hard failure, so
+  holding the arm up as a counterweight was optimal. Missing the target had no failure semantics at all
+  and no termination penalty was configured.
+- **Hard tracking constraint** (`mdp.EndEffectorPoseTrackingOutOfTolerance`): staying outside the pose
+  tolerance for more than 2 s terminates the episode, and a single `termination_penalty` charges a fall,
+  a tip-over and a tracking failure the same amount. A deadband penalty supplies the gradient the
+  exponential kernel lacks far from the target, and a tolerance curriculum tightens the radius as
+  tracking improves.
+- **From-scratch safety.** Because this id is trained from scratch, the constraint is warmed up
+  (`warmup_time_s = 400 s` of global simulated time ≈ 830 iterations) and starts at a loose 0.40 m
+  radius; without that, a fresh policy dies after 2 s every episode and never bootstraps. The
+  tolerance curriculum that tightens the radius is rate limited (one step per 1000 global env steps),
+  because tightening on every reset step otherwise collapses the radius to its floor within a handful
+  of iterations. All of these are settings in
+  [wbc_v3_env_cfg.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/config/go2_piper_x/wbc_v3_env_cfg.py),
+  whose comments document each knob and the measurements behind it.
+
+Verify the wiring without training:
+
+```bash
+scripts\run_env.bat scripts\check_ee_tracking_termination.py --num_envs 8 --headless
+```
 
 The terrain is configured by `configure_rough_terrain()` in
 [terrain_env_cfgs.py](source/LeggedManip_Lab/LeggedManip_Lab/tasks/manager_based/leggedmanip_lab/terrain_env_cfgs.py),

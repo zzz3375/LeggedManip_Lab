@@ -9,32 +9,32 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 
-from go2piper_wbc_msgs.msg import WbcCommand, WbcStatus
+from go2piperx_wbc_msgs.msg import WbcCommand, WbcStatus
 
 from .config import load_config, section
 from .core import ARM_JOINT_ORDER, map_named_values
 
 
-class PiperBridge(Node):
+class PiperXBridge(Node):
     def __init__(self) -> None:
-        super().__init__("piper_bridge")
+        super().__init__("piperx_bridge")
         config_path = self.declare_parameter("config_file", "").value
         if not config_path:
             raise RuntimeError("config_file parameter is required")
         self.cfg = load_config(config_path)
         self.topics = section(self.cfg, "topics")
-        self.piper_cfg = section(self.cfg, "piper")
+        self.piperx_cfg = section(self.cfg, "piperx")
         self.safety = section(self.cfg, "safety")
 
-        self.rate_hz = float(self.piper_cfg.get("target_rate_hz", 50.0))
-        self.target_timeout = float(self.safety.get("piper_target_timeout", 0.25))
+        self.rate_hz = float(self.piperx_cfg.get("target_rate_hz", 50.0))
+        self.target_timeout = float(self.safety.get("piperx_target_timeout", 0.25))
         self.command_timeout = float(self.safety.get("command_timeout", 0.30))
-        self.disable_after_deadman_s = float(self.piper_cfg.get("disable_after_deadman_s", 3.0))
-        self.max_joint_rate = float(self.piper_cfg.get("max_joint_rate_rad_s", 2.0))
-        self.lower = np.asarray(self.piper_cfg["joint_lower"], dtype=np.float64)
-        self.upper = np.asarray(self.piper_cfg["joint_upper"], dtype=np.float64)
+        self.disable_after_deadman_s = float(self.piperx_cfg.get("disable_after_deadman_s", 3.0))
+        self.max_joint_rate = float(self.piperx_cfg.get("max_joint_rate_rad_s", 2.0))
+        self.lower = np.asarray(self.piperx_cfg["joint_lower"], dtype=np.float64)
+        self.upper = np.asarray(self.piperx_cfg["joint_upper"], dtype=np.float64)
         if self.lower.shape != (6,) or self.upper.shape != (6,):
-            raise ValueError("piper joint_lower and joint_upper must have 6 entries")
+            raise ValueError("piperx joint_lower and joint_upper must have 6 entries")
 
         self.current_q = np.zeros(6, dtype=np.float64)
         self.current_dq = np.zeros(6, dtype=np.float64)
@@ -44,7 +44,7 @@ class PiperBridge(Node):
         self.target_stamp = 0.0
         self.command_stamp = 0.0
         self.command: WbcCommand | None = None
-        self.piper_enabled = False
+        self.piperx_enabled = False
         self.enable_requested = False
         self.deadman_lost_at: float | None = None
         self.state = "BOOT"
@@ -69,7 +69,7 @@ class PiperBridge(Node):
 
         self.create_subscription(
             JointState,
-            self.topics["piper_joint_states"],
+            self.topics["piperx_joint_states"],
             self.joint_state_callback,
             qos_state,
         )
@@ -79,15 +79,15 @@ class PiperBridge(Node):
         self.create_subscription(
             WbcCommand, self.topics["wbc_command"], self.command_callback, qos_cmd
         )
-        self.ctrl_pub = self.create_publisher(JointState, self.topics["piper_joint_ctrl"], qos_cmd)
-        self.status_pub = self.create_publisher(WbcStatus, self.topics["piper_status"], qos_cmd)
-        self.enable_client = self.create_client(Enable, self.topics["piper_enable_service"])
+        self.ctrl_pub = self.create_publisher(JointState, self.topics["piperx_joint_ctrl"], qos_cmd)
+        self.status_pub = self.create_publisher(WbcStatus, self.topics["piperx_status"], qos_cmd)
+        self.enable_client = self.create_client(Enable, self.topics["piperx_enable_service"])
 
         self.timer = self.create_timer(1.0 / max(1.0, self.rate_hz), self.tick)
         self.status_timer = self.create_timer(0.1, self.publish_status)
         self.get_logger().info(
-            f"Piper bridge ready. control={self.topics['piper_joint_ctrl']} "
-            f"enable={self.topics['piper_enable_service']}"
+            f"PiPER-X bridge ready. control={self.topics['piperx_joint_ctrl']} "
+            f"enable={self.topics['piperx_enable_service']}"
         )
 
     def joint_state_callback(self, msg: JointState) -> None:
@@ -121,11 +121,11 @@ class PiperBridge(Node):
             self.enable_requested = bool(msg.enable)
 
     def request_enable(self, enabled: bool) -> None:
-        if enabled == self.piper_enabled:
+        if enabled == self.piperx_enabled:
             return
         if not self.enable_client.service_is_ready():
             if not self.enable_client.wait_for_service(timeout_sec=0.2):
-                self.fault = "PIPER_ENABLE_SERVICE_UNAVAILABLE"
+                self.fault = "PIPERX_ENABLE_SERVICE_UNAVAILABLE"
                 return
         request = Enable.Request()
         request.enable_request = bool(enabled)
@@ -135,14 +135,14 @@ class PiperBridge(Node):
     def _enable_done(self, future) -> None:
         try:
             response = future.result()
-            self.piper_enabled = bool(response.enable_response)
-            if self.piper_enabled != self.enable_requested:
-                self.fault = "PIPER_ENABLE_STATE_MISMATCH"
+            self.piperx_enabled = bool(response.enable_response)
+            if self.piperx_enabled != self.enable_requested:
+                self.fault = "PIPERX_ENABLE_STATE_MISMATCH"
             else:
                 self.fault = ""
-            self.get_logger().warn(f"Piper enable state -> {self.piper_enabled}")
+            self.get_logger().warn(f"PiPER-X enable state -> {self.piperx_enabled}")
         except Exception as exc:  # noqa: BLE001
-            self.fault = f"PIPER_ENABLE_CALL_FAILED: {exc}"
+            self.fault = f"PIPERX_ENABLE_CALL_FAILED: {exc}"
             self.get_logger().error(self.fault)
 
     def tick(self) -> None:
@@ -159,11 +159,11 @@ class PiperBridge(Node):
             self.request_enable(True)
             self.state = "POLICY"
         else:
-            self.state = "HOLD" if self.piper_enabled else "DISABLED"
+            self.state = "HOLD" if self.piperx_enabled else "DISABLED"
             if self.deadman_lost_at is not None and now - self.deadman_lost_at > self.disable_after_deadman_s:
                 self.request_enable(False)
 
-        if self.piper_enabled:
+        if self.piperx_enabled:
             # On deadman loss hold the measured pose; do not move to the policy hold pose.
             desired = self.target_q if (target_ok and deadman_ok) else self.current_q
             desired = np.clip(desired, self.lower, self.upper)
@@ -173,7 +173,7 @@ class PiperBridge(Node):
             )
             msg = JointState()
             msg.header.stamp = self.get_clock().now().to_msg()
-            # The official Piper callback expects the gripper slot when the
+            # The official AgileX `piper` callback expects the gripper slot when the
             # position array has seven entries. Keep it fixed at zero here.
             msg.name = ARM_JOINT_ORDER + ["gripper"]
             msg.position = self.last_sent_q.tolist() + [0.0]
@@ -198,19 +198,19 @@ class PiperBridge(Node):
 
         status = WbcStatus()
         status.header.stamp = self.get_clock().now().to_msg()
-        status.source = "piper_bridge"
+        status.source = "piperx_bridge"
         status.state = self.state
         status.fault = self.fault
         status.lowstate_ok = False
-        status.piper_ok = state_age < 0.20
+        status.piperx_ok = state_age < 0.20
         status.command_ok = command_age < self.command_timeout
-        status.policy_ok = self.piper_enabled
+        status.policy_ok = self.piperx_enabled
         status.lowstate_age = 0.0
-        status.piper_age = float(min(state_age, 1.0e6))
+        status.piperx_age = float(min(state_age, 1.0e6))
         status.command_age = float(min(command_age, 1.0e6))
         status.loop_hz = float(self.loop_hz)
         status.message = (
-            f"enabled={self.piper_enabled} target_age={min(target_age, 1.0e6):.3f} "
+            f"enabled={self.piperx_enabled} target_age={min(target_age, 1.0e6):.3f} "
             f"deadman={bool(self.command and self.command.deadman)}"
         )
         self.status_pub.publish(status)
@@ -218,13 +218,13 @@ class PiperBridge(Node):
 
 def main(args=None) -> None:
     rclpy.init(args=args)
-    node = PiperBridge()
+    node = PiperXBridge()
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass
     finally:
-        if node.piper_enabled:
+        if node.piperx_enabled:
             node.request_enable(False)
         node.destroy_node()
         rclpy.shutdown()

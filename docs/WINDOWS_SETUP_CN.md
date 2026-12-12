@@ -511,4 +511,4 @@ Isaac Sim 的 `VERSION` 与启动脚本、两处 `_isaac_sim` 链接、磁盘余
 - [Isaac Sim 5.1.0：Workstation 安装](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_workstation.html)
 - [Isaac Sim 5.1.0：Python 环境安装](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_python.html)
 - [Isaac Lab 故障排查](https://isaac-sim.github.io/IsaacLab/v2.3.0/source/refs/troubleshooting.html)
-- 本仓库其他文档：[环境参数](ENV_DETAILS_CN.md)、[WBC 混合坐标系](WBC_MIXED_FRAME_CN.md)
+- 本仓库其他文档：[环境参数](ENV_DETAILS_CN.md)

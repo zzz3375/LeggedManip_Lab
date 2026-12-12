@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>go2piper_wbc</name>
+  <name>go2piperx_wbc</name>
   <version>0.1.0</version>
-  <description>Go2-Piper WBC policy, safety bridges and teleoperation.</description>
+  <description>Go2 + PiPER-X WBC policy, safety bridges and teleoperation.</description>
   <maintainer email="deploy@example.invalid">LeggedManip Lab</maintainer>
   <license>Apache-2.0</license>
 
@@ -12,7 +12,7 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>unitree_go</exec_depend>
   <exec_depend>piper_msgs</exec_depend>
-  <exec_depend>go2piper_wbc_msgs</exec_depend>
+  <exec_depend>go2piperx_wbc_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
 

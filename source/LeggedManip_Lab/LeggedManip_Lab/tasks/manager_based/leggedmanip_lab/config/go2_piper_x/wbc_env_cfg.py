@@ -119,9 +119,10 @@ class Go2PiperXWBCEnvCfg(LeggedManipLabEnvCfg):
 
         # commands
         # (curricula stay disabled: the full command ranges are used from the first step)
-        # Enabling the end-effector curriculum alone does not fix the arm tracking: see
-        # `wbc_v2_env_cfg.py` for the variant with the full set of fixes and
-        # `docs/WBC_ARM_TRACKING_CN.md` for the measurements.
+        # Enabling the end-effector curriculum alone does not fix the arm tracking: the upstream
+        # recipe rewarded "survive" over "reach" (measured 0.55 -> 0.86 m position error with the arm
+        # held up as a counterweight). See `wbc_v2_env_cfg.py` for the tracking fixes and
+        # `wbc_v3_env_cfg.py` for the hard constraint now used by `GO2-PIPER-X-WBC`.
         # self.commands.ee_pose.curriculum_enabled = True
 
         # actions

@@ -13,42 +13,42 @@ from launch_ros.actions import Node
 def generate_launch_description() -> LaunchDescription:
     config_arg = DeclareLaunchArgument(
         "config_file",
-        default_value="/opt/go2piper/config/robot.yaml",
-        description="Deployment YAML shared by all Go2-Piper nodes.",
+        default_value="/opt/go2piperx/config/robot.yaml",
+        description="Deployment YAML shared by all Go2 + PiPER-X nodes.",
     )
     output_mode_arg = DeclareLaunchArgument(
         "go2_output_mode",
         default_value=os.environ.get("GO2_OUTPUT_MODE", "readonly"),
         description="Unitree bridge mode: readonly, damping, or policy.",
     )
-    start_piper_arg = DeclareLaunchArgument(
-        "start_piper", default_value="true", description="Start the AgileX Piper ROS 2 driver."
+    start_piperx_arg = DeclareLaunchArgument(
+        "start_piperx", default_value="true", description="Start the AgileX PiPER-X ROS 2 driver."
     )
     start_fake_arg = DeclareLaunchArgument(
-        "start_fake", default_value="false", description="Start the fake Go2-Piper instead of hardware."
+        "start_fake", default_value="false", description="Start the fake Go2 + PiPER-X instead of hardware."
     )
     start_policy_arg = DeclareLaunchArgument(
         "start_policy", default_value="true", description="Start the ONNX policy node."
     )
-    start_piper_bridge_arg = DeclareLaunchArgument(
-        "start_piper_bridge", default_value="true", description="Start the policy-to-Piper bridge."
+    start_piperx_bridge_arg = DeclareLaunchArgument(
+        "start_piperx_bridge", default_value="true", description="Start the policy-to-PiPER-X bridge."
     )
 
     config_file = LaunchConfiguration("config_file")
     output_mode = LaunchConfiguration("go2_output_mode")
 
     bootstrap_config = os.environ.get(
-        "GO2PIPER_BOOTSTRAP_CONFIG", "/opt/go2piper/config/robot.yaml"
+        "GO2PIPERX_BOOTSTRAP_CONFIG", "/opt/go2piperx/config/robot.yaml"
     )
     with open(bootstrap_config, "r", encoding="utf-8") as stream:
         cfg = yaml.safe_load(stream)
     topics = cfg["topics"]
     go2 = cfg["go2"]
 
-    go2_bridge = Node(
-        package="go2piper_io",
-        executable="go2_bridge",
-        name="go2_bridge",
+    go2_lowlevel_adapter = Node(
+        package="go2piperx_io",
+        executable="go2_lowlevel_adapter",
+        name="go2_lowlevel_adapter",
         output="screen",
         parameters=[
             {
@@ -75,36 +75,36 @@ def generate_launch_description() -> LaunchDescription:
 
     # Start the vendored official driver directly instead of its launch file:
     # the vendor launch remaps joint_ctrl_single to /joint_states, while our
-    # bridge intentionally uses /piper/joint_ctrl_single.
-    piper_driver = Node(
+    # bridge intentionally uses /piperx/joint_ctrl_single.
+    piperx_driver = Node(
         package="piper",
         executable="piper_single_ctrl",
-        name="piper_ctrl_single_node",
-        namespace="piper",
+        name="piperx_ctrl_single_node",
+        namespace="piperx",
         output="screen",
         ros_arguments=["--log-level", "warn"],
         parameters=[
             {
-                "can_port": cfg["piper"]["can_port"],
+                "can_port": cfg["piperx"]["can_port"],
                 "auto_enable": False,
-                "gripper_exist": bool(cfg["piper"].get("gripper_exist", False)),
+                "gripper_exist": bool(cfg["piperx"].get("gripper_exist", False)),
                 "gripper_val_mutiple": 1,
             }
         ],
-        condition=IfCondition(LaunchConfiguration("start_piper")),
+        condition=IfCondition(LaunchConfiguration("start_piperx")),
     )
 
     fake_robot = Node(
-        package="go2piper_wbc",
+        package="go2piperx_wbc",
         executable="fake_robot",
-        name="fake_go2piper",
+        name="fake_go2piperx",
         output="screen",
         parameters=[{"config_file": config_file}],
         condition=IfCondition(LaunchConfiguration("start_fake")),
     )
 
     policy_node = Node(
-        package="go2piper_wbc",
+        package="go2piperx_wbc",
         executable="wbc_policy",
         name="wbc_policy",
         output="screen",
@@ -112,27 +112,27 @@ def generate_launch_description() -> LaunchDescription:
         condition=IfCondition(LaunchConfiguration("start_policy")),
     )
 
-    piper_bridge = Node(
-        package="go2piper_wbc",
-        executable="piper_bridge",
-        name="piper_bridge",
+    piperx_bridge = Node(
+        package="go2piperx_wbc",
+        executable="piperx_bridge",
+        name="piperx_bridge",
         output="screen",
         parameters=[{"config_file": config_file}],
-        condition=IfCondition(LaunchConfiguration("start_piper_bridge")),
+        condition=IfCondition(LaunchConfiguration("start_piperx_bridge")),
     )
 
     return LaunchDescription(
         [
             config_arg,
             output_mode_arg,
-            start_piper_arg,
+            start_piperx_arg,
             start_fake_arg,
             start_policy_arg,
-            start_piper_bridge_arg,
-            go2_bridge,
-            piper_driver,
+            start_piperx_bridge_arg,
+            go2_lowlevel_adapter,
+            piperx_driver,
             fake_robot,
             policy_node,
-            piper_bridge,
+            piperx_bridge,
         ]
     )

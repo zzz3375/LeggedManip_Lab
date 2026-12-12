@@ -21,12 +21,14 @@ from isaaclab_rl.rsl_rl import (
 )
 
 
-# Whole-body control on rough terrain (the only Go2 + PiPER-X task)
+# The default Go2 + PiPER-X recipe (the one `GO2-PIPER-X-WBC` runs, see config/go2_piper_x/__init__.py).
+# A run under the tracking constraint ends episodes earlier than 20 s, so the useful data per iteration
+# is smaller than in the old unconstrained recipe; more iterations are allowed accordingly.
 @configclass
 class Go2PiperXWBCPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     num_steps_per_env = 24
     check_for_nan = True
-    max_iterations = 10000
+    max_iterations = 12000
     save_interval = 1000
 
     experiment_name = "go2_piper_x_wbc_rough"
@@ -71,3 +73,11 @@ class Go2PiperXStandPPORunnerCfg(Go2PiperXWBCPPORunnerCfg):
 @configclass
 class Go2PiperXWBCV2PPORunnerCfg(Go2PiperXWBCPPORunnerCfg):
     experiment_name = "go2_piper_x_wbc_rough_v2"
+
+# Rough-terrain WBC with the hard end-effector tracking constraint (see wbc_v3_env_cfg.py).
+# A run under the constraint ends episodes much earlier than 20 s, so the per-iteration sample count
+# is the same but the useful data per iteration is smaller; more iterations are allowed.
+@configclass
+class Go2PiperXWBCV3PPORunnerCfg(Go2PiperXWBCV2PPORunnerCfg):
+    max_iterations = 12000
+    experiment_name = "go2_piper_x_wbc_rough_v3"
