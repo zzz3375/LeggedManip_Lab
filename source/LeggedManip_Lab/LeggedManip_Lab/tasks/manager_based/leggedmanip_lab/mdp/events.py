@@ -116,3 +116,43 @@ def randomize_rigid_body_inertia(
 
     # set the inertia tensors into the physics simulation
     asset.root_physx_view.set_inertias(inertias, env_ids)
+
+def reset_joint_pos_uniform_in_limits(
+    env: ManagerBasedEnv,
+    env_ids: torch.Tensor | None,
+    asset_cfg: SceneEntityCfg,
+    probability: float = 1.0,
+) -> None:
+    """Reset the selected joints to a random pose sampled uniformly inside their soft limits.
+
+    The default reset (`reset_joints_by_scale` around the nominal pose) leaves the arm folded at
+    its zero configuration in every episode. For a 6-DOF arm reaching from a folded pose to a
+    commanded point is a large coordinated motion that the Gaussian action noise rarely produces, so
+    `exp(-|e|^2/std^2)` position tracking gets no gradient and the policy converges to the folded
+    pose (a local optimum that the orientation term alone rewards). Sampling the arm pose at reset
+    lets the policy *observe* the reward of near-target states and escape that optimum.
+
+    Args:
+        env: The environment instance.
+        env_ids: The environment ids to reset, or None for all.
+        asset_cfg: The articulation and joints to randomize.
+        probability: Fraction of the selected environments that get a random pose.
+    """
+    asset: Articulation = env.scene[asset_cfg.name]
+    if env_ids is None:
+        env_ids = torch.arange(asset.num_instances, device=asset.device)
+    joint_ids = asset_cfg.joint_ids
+
+    joint_pos = asset.data.joint_pos[env_ids].clone()
+    joint_vel = asset.data.joint_vel[env_ids].clone()
+
+    lo = asset.data.soft_joint_pos_limits[env_ids][:, joint_ids, 0]
+    hi = asset.data.soft_joint_pos_limits[env_ids][:, joint_ids, 1]
+    sample = lo + (hi - lo) * torch.rand_like(lo)
+
+    apply = torch.rand(env_ids.shape[0], device=asset.device) < probability
+    sample = torch.where(apply.unsqueeze(-1), sample, joint_pos[:, joint_ids])
+    joint_pos[:, joint_ids] = sample
+    joint_vel[:, joint_ids] = 0.0
+
+    asset.write_joint_state_to_sim(joint_pos, joint_vel, env_ids=env_ids)

@@ -48,6 +48,15 @@ class UniformPoseWBCCommandCfg(UniformPoseCommandBaseCfg):
     link_name: str = "link0"
     """The name of the root body, which serves as the reference frame for the command."""
     curriculum_enabled: bool = False
+    ground_relative_z: bool = False
+    """If True, ``pos_z`` is the height **above the local ground** instead of an absolute world height.
+
+    The ground height under the robot is estimated from the mean world z of ``ground_body_name``
+    (default: the four feet), so the command stays reachable when the robot stands on stairs, boxes
+    or slopes. With ``False`` the legacy behaviour (absolute world z) is reproduced.
+    """
+    ground_body_name: str = ".*_foot"
+    """Bodies whose mean world height approximates the local ground when ``ground_relative_z`` is set."""
 
 
 # -- velocity

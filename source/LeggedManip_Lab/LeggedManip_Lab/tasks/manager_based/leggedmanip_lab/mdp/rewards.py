@@ -69,11 +69,18 @@ def position_command_error_exp(
     std: float,
     asset_cfg: SceneEntityCfg,
     link0_name: str = "link0",
+    ground_relative_z: bool = False,
+    ground_body_name: str = ".*_foot",
 ) -> torch.Tensor:
     """Reward end-effector position tracking in a mixed coordinate frame.
 
-    XY error is computed in the link0 frame, Z error is computed in the world frame.
-    This is used for WBC (Whole-Body Control) where z commands are absolute heights.
+    XY error is computed in the link0 frame. The Z error is normally computed in the world frame
+    (legacy behaviour), which only makes sense on flat ground: on rough terrain a world-frame height
+    target is below the local surface for most of the workspace, i.e. unreachable, and the policy
+    cannot do anything about it. With ``ground_relative_z=True`` the z command is interpreted as the
+    height **above the local ground** (mean world z of ``ground_body_name``, by default the feet,
+    matching :class:`UniformPoseWBCCommand` with the same flag), so the error is measured between
+    the end effector and that terrain-relative height.
     """
     asset: RigidObject = env.scene[asset_cfg.name]
     ee_id = asset_cfg.body_ids[0]
@@ -90,8 +97,13 @@ def position_command_error_exp(
         link0_quat_w, ee_pos_w - link0_pos_w
     )
     pos_error_xy = end_effector_curr_pos_link0[:, :2] - command[:, :2]
-    # Z error in world frame
-    pos_error_z = (ee_pos_w[:, 2] - command[:, 2]).unsqueeze(1)
+    # Z error: world height (legacy) or height above the local ground
+    if ground_relative_z:
+        ground_ids, _ = asset.find_bodies(ground_body_name)
+        ground_z = asset.data.body_pos_w[:, ground_ids, 2].mean(dim=1)
+        pos_error_z = (ee_pos_w[:, 2] - ground_z).unsqueeze(1) - command[:, 2:3]
+    else:
+        pos_error_z = (ee_pos_w[:, 2] - command[:, 2]).unsqueeze(1)
     pos_error = torch.cat([pos_error_xy, pos_error_z], dim=-1)
 
     error_sq = torch.sum(torch.square(pos_error), dim=1)
@@ -443,3 +455,42 @@ def air_time_variance_penalty(
     return torch.var(torch.clip(last_air_time, max=0.5), dim=1) + torch.var(
         torch.clip(last_contact_time, max=0.5), dim=1
     )
+
+def base_height_above_feet(
+    env: ManagerBasedRLEnv,
+    target_height: float,
+    std: float,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    foot_body_names: str = ".*_foot",
+) -> torch.Tensor:
+    """Reward the base height measured relative to the *feet*, not to the world frame.
+
+    The rough-terrain WBC configuration drops the world-frame height reward (it would penalise
+    climbing). Without any height term the policy is free to sink: measured on flat ground with a
+    zero velocity command, the Go2 settles at a 0.13 m base height (nominal ~0.35 m), i.e. it
+    squats instead of standing. Measuring the height above the feet works on any terrain and needs
+    no height scan, so it keeps the deployment observation layout unchanged.
+    """
+    asset: RigidObject = env.scene[asset_cfg.name]
+    foot_ids, _ = asset.find_bodies(foot_body_names)
+    feet_z = asset.data.body_pos_w[:, foot_ids, 2].mean(dim=1)
+    curr_height = asset.data.root_pos_w[:, 2] - feet_z
+    return torch.exp(-torch.abs(target_height - curr_height) / std)
+
+def base_height_above_feet_l2(
+    env: ManagerBasedRLEnv,
+    target_height: float,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    foot_body_names: str = ".*_foot",
+) -> torch.Tensor:
+    """Squared base-height error measured above the feet (see :func:ase_height_above_feet).
+
+    The exponential kernel with a 2 cm scale has a negligible gradient at the ~0.15 m height error
+    that the policy actually reaches, so a policy that starts squatting never stands up. A squared
+    penalty gives a gradient that is linear in the height error instead.
+    """
+    asset: RigidObject = env.scene[asset_cfg.name]
+    foot_ids, _ = asset.find_bodies(foot_body_names)
+    feet_z = asset.data.body_pos_w[:, foot_ids, 2].mean(dim=1)
+    curr_height = asset.data.root_pos_w[:, 2] - feet_z
+    return torch.square(target_height - curr_height)

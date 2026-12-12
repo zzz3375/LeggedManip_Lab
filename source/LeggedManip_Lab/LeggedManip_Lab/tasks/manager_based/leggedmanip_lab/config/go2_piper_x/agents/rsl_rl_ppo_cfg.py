@@ -60,3 +60,14 @@ class Go2PiperXWBCPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         desired_kl=0.01,
         max_grad_norm=1.0,
     )
+
+# Standing end-effector tracking probe (see config/go2_piper_x/stand_env_cfg.py)
+@configclass
+class Go2PiperXStandPPORunnerCfg(Go2PiperXWBCPPORunnerCfg):
+    max_iterations = 2000
+    experiment_name = "go2_piper_x_stand_probe"
+
+# Rough-terrain WBC variant with the arm-tracking fixes (see wbc_v2_env_cfg.py)
+@configclass
+class Go2PiperXWBCV2PPORunnerCfg(Go2PiperXWBCPPORunnerCfg):
+    experiment_name = "go2_piper_x_wbc_rough_v2"

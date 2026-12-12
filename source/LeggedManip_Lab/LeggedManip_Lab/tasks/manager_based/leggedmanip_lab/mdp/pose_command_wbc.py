@@ -67,6 +67,16 @@ class UniformPoseWBCCommand(CommandTerm):
         self.body_idx = self.robot.find_bodies(cfg.body_name)[0][0]
         self.link0_idx = self.robot.find_bodies(cfg.link_name)[0][0]
 
+        # ground reference for the z command (see UniformPoseWBCCommandCfg.ground_relative_z)
+        self.ground_relative_z = bool(getattr(cfg, "ground_relative_z", False))
+        ground_ids, ground_names = self.robot.find_bodies(getattr(cfg, "ground_body_name", ".*_foot"))
+        self.ground_body_ids = ground_ids
+        if self.ground_relative_z and len(ground_ids) == 0:
+            raise ValueError(
+                "ground_relative_z=True requires at least one body matching "
+                f"ground_body_name={getattr(cfg, 'ground_body_name', '.*_foot')!r}"
+            )
+
         # create buffers
         # -- commands: (x, y, z, qw, qx, qy, qz) in root frame
         self.pose_command = torch.zeros(self.num_envs, 7, device=self.device)
@@ -98,6 +108,19 @@ class UniformPoseWBCCommand(CommandTerm):
     Implementation specific functions.
     """
 
+    def ground_height_w(self) -> torch.Tensor:
+        """World height of the local ground under each robot, estimated from the ground bodies.
+
+        The mean world z of the feet is a smoothed, terrain-agnostic ground estimate: it averages
+        over the four feet instead of picking the lowest one, so standing on a step edge does not
+        bias the reference down by a full step height. It needs no ray-caster, which keeps the
+        deployment observation layout unchanged (the same quantity is available from foot
+        kinematics on the real robot).
+        """
+        if not self.ground_relative_z or len(self.ground_body_ids) == 0:
+            return torch.zeros(self.num_envs, device=self.device)
+        return self.robot.data.body_pos_w[:, self.ground_body_ids, 2].mean(dim=1)
+
     def _update_metrics(self):
         ee_pos_w = self.robot.data.body_pos_w[:, self.body_idx]
         link0_pos_w = self.robot.data.body_pos_w[:, self.link0_idx]
@@ -107,7 +130,10 @@ class UniformPoseWBCCommand(CommandTerm):
             ee_pos_w - link0_pos_w
         )
         ee_pos_xy_err = torch.abs( end_effector_curr_pos_link0[:, :2] - self.pose_command[:, :2] )
-        ee_pos_z_err = torch.abs(self.pose_command[:, 2:3] - ee_pos_w[:, 2:3])
+        if self.ground_relative_z:
+            ee_pos_z_err = torch.abs(self.pose_command[:, 2:3] - (ee_pos_w[:, 2:3] - self.ground_height_w()[:, None]))
+        else:
+            ee_pos_z_err = torch.abs(self.pose_command[:, 2:3] - ee_pos_w[:, 2:3])
         pos_error = torch.cat([ee_pos_xy_err, ee_pos_z_err], dim=-1)
 
         des_quat_w = quat_mul(link0_quat_w, self.pose_command[:, 3:7])
@@ -161,7 +187,11 @@ class UniformPoseWBCCommand(CommandTerm):
         pos_b[:, :2] = self.pose_command[env_ids, :2]  # link0 frame xy, z=0
 
         target_pos_w = link0_pos_w + quat_apply(link0_quat_w, pos_b)  # [M, 3]
-        target_pos_w[:, 2] = self.pose_command[env_ids, 2]             # overwrite with world z
+        if self.ground_relative_z:
+            # z is the height above the local ground, so the world target follows the terrain
+            target_pos_w[:, 2] = self.ground_height_w()[env_ids] + self.pose_command[env_ids, 2]
+        else:
+            target_pos_w[:, 2] = self.pose_command[env_ids, 2]             # overwrite with world z
 
         # Direction vector in world frame
         delta_w = target_pos_w - link0_pos_w  # [M, 3]
@@ -219,7 +249,10 @@ class UniformPoseWBCCommand(CommandTerm):
 
         self.pose_command_w[:, 0] = pos_w[:, 0]
         self.pose_command_w[:, 1] = pos_w[:, 1]
-        self.pose_command_w[:, 2] = self.pose_command[:, 2]  # use world z directly
+        if self.ground_relative_z:
+            self.pose_command_w[:, 2] = self.ground_height_w() + self.pose_command[:, 2]
+        else:
+            self.pose_command_w[:, 2] = self.pose_command[:, 2]  # use world z directly
 
         # Orientation: link0 frame quat → world frame quat
         self.pose_command_w[:, 3:] = quat_mul(link0_quat_w, self.pose_command[:, 3:])

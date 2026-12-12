@@ -25,3 +25,4 @@ from .observations import *
 from .pose_command_wbc import *
 from .pose_command_b import *
 from .terrains import *  # noqa: F401, F403
+from .events import reset_joint_pos_uniform_in_limits  # noqa: F401
